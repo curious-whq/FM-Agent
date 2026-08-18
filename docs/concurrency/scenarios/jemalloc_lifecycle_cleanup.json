@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "name": "jemalloc_lifecycle_cleanup",
+  "description": "A worker performs one guarded cleanup and then repeats it to test idempotence.",
+  "symbol_prefixes": ["jet_", "je_"],
+  "atomic_order_values": {
+    "0": "relaxed",
+    "1": "acquire",
+    "2": "release",
+    "3": "acq_rel",
+    "4": "seq_cst"
+  },
+  "thread_entries": ["arena_cleanup_worker"],
+  "focus_functions": [
+    "arena_cleanup_worker",
+    "test_arena_cleanup",
+    "arena_cleanup",
+    "arena_unbind",
+    "arena_nthreads_get",
+    "arena_nthreads_dec"
+  ],
+  "focus_files": [
+    "test/unit/arenas_management.c",
+    "src/arenas_management.c",
+    "src/arena.c"
+  ],
+  "infrastructure_files": [
+    "include/jemalloc/internal/atomic.h",
+    "include/jemalloc/internal/atomic_gcc_atomic.h",
+    "include/jemalloc/internal/tsd.h"
+  ],
+  "keywords": ["cleanup", "unbind", "nthreads"],
+  "top_k": 20,
+  "max_per_function_pair": 3,
+  "atomic_roots": [
+    "arena_cleanup_worker",
+    "test_arena_cleanup",
+    "arena_cleanup",
+    "arena_unbind",
+    "arena_nthreads_get",
+    "arena_nthreads_dec"
+  ],
+  "control_roots": ["arena_cleanup"],
+  "properties": [
+    "After the first cleanup, the worker-local owner reference is null.",
+    "The first cleanup decreases the membership counter by exactly one.",
+    "After the second cleanup, the worker-local owner reference remains null.",
+    "The second cleanup does not decrease the membership counter again."
+  ],
+  "source_seeds": [
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 243, "role": "worker entry"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 256, "role": "first cleanup call"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 257, "role": "first owner-null assertion"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 259, "role": "first counter assertion"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 262, "role": "second cleanup call"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 263, "role": "second owner-null assertion"},
+    {"function": "arena_cleanup_worker", "file": "test/unit/arenas_management.c", "line": 265, "role": "idempotent counter assertion"},
+    {"function": "test_arena_cleanup", "file": "test/unit/arenas_management.c", "line": 271, "role": "observer and worker lifecycle"},
+    {"function": "arena_cleanup", "file": "src/arenas_management.c", "line": 353, "role": "non-null lifecycle guard"},
+    {"function": "arena_unbind", "file": "src/arenas_management.c", "line": 211, "role": "counter decrement and owner clearing"},
+    {"function": "arena_nthreads_get", "file": "src/arena.c", "line": 1671, "role": "relaxed counter snapshot"},
+    {"function": "arena_nthreads_dec", "file": "src/arena.c", "line": 1681, "role": "relaxed counter decrement"}
+  ],
+  "assumptions": [
+    "The bounded path begins with a non-null worker-local owner reference.",
+    "Exactly one external membership is removed by the first cleanup.",
+    "The observer joins the worker before reading the skip flag."
+  ]
+}

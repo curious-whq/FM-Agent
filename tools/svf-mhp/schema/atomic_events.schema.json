@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent LLVM Atomic Event Families",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "bitcode",
+    "scenario",
+    "atomic_roots",
+    "max_call_depth",
+    "summary",
+    "actual_roots",
+    "event_functions",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "bitcode": {"type": "string"},
+    "scenario": {"type": ["string", "null"]},
+    "atomic_roots": {"type": "array", "items": {"type": "string"}},
+    "max_call_depth": {"type": "integer", "minimum": 0},
+    "summary": {
+      "type": "object",
+      "required": [
+        "actual_root_count",
+        "event_function_count",
+        "event_family_count",
+        "lowered_instruction_count"
+      ]
+    },
+    "actual_roots": {"type": "array", "items": {"type": "string"}},
+    "event_functions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "function",
+          "canonical_function",
+          "call_chains",
+          "call_site_order_evidence",
+          "families"
+        ],
+        "properties": {
+          "function": {"type": "string"},
+          "canonical_function": {"type": "string"},
+          "call_chains": {
+            "type": "array",
+            "items": {"type": "array", "items": {"type": "string"}}
+          },
+          "call_site_order_evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "caller",
+                "canonical_caller",
+                "ir_line",
+                "constant_arguments",
+                "requested_order_value",
+                "requested_order",
+                "instruction"
+              ],
+              "properties": {
+                "caller": {"type": "string"},
+                "canonical_caller": {"type": "string"},
+                "ir_line": {"type": "integer", "minimum": 1},
+                "constant_arguments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["index", "bit_width", "value"],
+                    "properties": {
+                      "index": {"type": "integer", "minimum": 0},
+                      "bit_width": {"type": "integer", "minimum": 1},
+                      "value": {"type": ["integer", "boolean"]}
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "requested_order_value": {"type": ["integer", "null"]},
+                "requested_order": {"type": ["string", "null"]},
+                "instruction": {"type": "string"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "operation",
+                "lowered_order_alternatives",
+                "instruction_count",
+                "instructions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

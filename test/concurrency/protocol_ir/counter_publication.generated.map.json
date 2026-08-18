@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "protocol": "test/concurrency/protocol_ir/counter_publication.protocol.json",
+  "protocol_sha256": "5b3bd64a44c432031cd0c07a657d58b1c7b4f8674ebd93bb46f7648d4db532b1",
+  "harness_sha256": "9e41e9b042fe586cf93b8c5a920e36377e9a09bbb708d72a38cd0e5679fad3b1",
+  "event_count": 9,
+  "events": [
+    {
+      "event": "increment_counter",
+      "kind": "atomic_rmw",
+      "thread": "producer_thread",
+      "line": 19
+    },
+    {
+      "event": "clear_pending",
+      "kind": "plain_write",
+      "thread": "producer_thread",
+      "line": 24
+    },
+    {
+      "event": "repeat_increment",
+      "kind": "atomic_rmw",
+      "thread": "producer_thread",
+      "line": 27
+    },
+    {
+      "event": "publish_ready",
+      "kind": "atomic_store",
+      "thread": "producer_thread",
+      "line": 32
+    },
+    {
+      "event": "create_producer",
+      "kind": "thread_create",
+      "thread": "observer_thread",
+      "line": 43
+    },
+    {
+      "event": "wait_ready",
+      "kind": "atomic_wait",
+      "thread": "observer_thread",
+      "line": 46
+    },
+    {
+      "event": "read_counter",
+      "kind": "atomic_load",
+      "thread": "observer_thread",
+      "line": 50
+    },
+    {
+      "event": "assert_counter",
+      "kind": "assert",
+      "thread": "observer_thread",
+      "line": 53
+    },
+    {
+      "event": "join_producer",
+      "kind": "thread_join",
+      "thread": "observer_thread",
+      "line": 56
+    }
+  ]
+}

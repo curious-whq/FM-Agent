@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "id": "counter_publication",
+  "description": "A producer increments a counter and publishes completion to an observer.",
+  "evidence_inputs": {
+    "concurrency_slice": "concurrency_slice.json",
+    "atomic_events": "atomic_events.json",
+    "control_flow": "control_flow.json"
+  },
+  "objects": [
+    {"id": "counter", "storage": "shared", "data_type": "uint", "atomic": true, "initial": 0},
+    {"id": "ready", "storage": "shared", "data_type": "bool", "atomic": true, "initial": false},
+    {"id": "pending", "storage": "thread_local", "data_type": "bool", "atomic": false, "initial": true}
+  ],
+  "threads": [
+    {
+      "id": "observer_thread",
+      "role": "observer",
+      "entry": "observer",
+      "events": ["create_producer", "wait_ready", "read_counter", "assert_counter", "join_producer"],
+      "evidence": [{"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}]
+    },
+    {
+      "id": "producer_thread",
+      "role": "worker",
+      "entry": "producer",
+      "events": ["increment_counter", "clear_pending", "repeat_increment", "publish_ready"],
+      "evidence": [{"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}]
+    }
+  ],
+  "events": [
+    {
+      "id": "create_producer",
+      "thread": "observer_thread",
+      "kind": "thread_create",
+      "target_thread": "producer_thread",
+      "evidence": [{"kind": "thread_edge", "creator": "spawn", "thread_entry": "producer", "via": "pthread_create"}]
+    },
+    {
+      "id": "wait_ready",
+      "thread": "observer_thread",
+      "kind": "atomic_wait",
+      "object": "ready",
+      "value": true,
+      "memory_order": "acquire",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_flag", "event_kind": "load", "operation": null, "memory_order": "acquire"},
+        {"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "read_counter",
+      "thread": "observer_thread",
+      "kind": "atomic_load",
+      "object": "counter",
+      "memory_order": "relaxed",
+      "bind": "observed_counter",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_counter", "event_kind": "load", "operation": null, "memory_order": "relaxed"},
+        {"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "assert_counter",
+      "thread": "observer_thread",
+      "kind": "assert",
+      "expression": {"op": "eq", "args": [{"variable": "observed_counter"}, {"const": 1}]},
+      "evidence": [{"kind": "scenario_property", "property_index": 0}]
+    },
+    {
+      "id": "join_producer",
+      "thread": "observer_thread",
+      "kind": "thread_join",
+      "target_thread": "producer_thread",
+      "evidence": [{"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}]
+    },
+    {
+      "id": "increment_counter",
+      "thread": "producer_thread",
+      "kind": "atomic_rmw",
+      "object": "counter",
+      "operation": "add",
+      "value": 1,
+      "memory_order": "relaxed",
+      "guard": {"object": "pending"},
+      "evidence": [
+        {
+          "kind": "atomic_event",
+          "function": "atomic_add",
+          "event_kind": "atomicrmw",
+          "operation": "add",
+          "memory_order": "relaxed",
+          "arguments": [{"index": 1, "bit_width": 32, "role": "operand", "value": 1}]
+        },
+        {
+          "kind": "control_predicate",
+          "function": "producer",
+          "predicate": "eq",
+          "operand_type": "i1",
+          "rhs": "true",
+          "rhs_kind": "boolean",
+          "branch": "true",
+          "guarded_call": "atomic_add",
+          "accessor": "pending_get",
+          "abstract_object": "pending",
+          "abstract_guard": {"object": "pending"}
+        },
+        {"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}
+      ]
+    },
+    {
+      "id": "clear_pending",
+      "thread": "producer_thread",
+      "kind": "plain_write",
+      "object": "pending",
+      "value": false,
+      "evidence": [{"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}]
+    },
+    {
+      "id": "repeat_increment",
+      "thread": "producer_thread",
+      "kind": "atomic_rmw",
+      "object": "counter",
+      "operation": "add",
+      "value": 1,
+      "memory_order": "relaxed",
+      "guard": {"object": "pending"},
+      "evidence": [
+        {
+          "kind": "atomic_event",
+          "function": "atomic_add",
+          "event_kind": "atomicrmw",
+          "operation": "add",
+          "memory_order": "relaxed",
+          "arguments": [{"index": 1, "bit_width": 32, "role": "operand", "value": 1}]
+        },
+        {
+          "kind": "control_predicate",
+          "function": "producer",
+          "predicate": "eq",
+          "operand_type": "i1",
+          "rhs": "true",
+          "rhs_kind": "boolean",
+          "branch": "true",
+          "guarded_call": "atomic_add",
+          "accessor": "pending_get",
+          "abstract_object": "pending",
+          "abstract_guard": {"object": "pending"}
+        },
+        {"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}
+      ]
+    },
+    {
+      "id": "publish_ready",
+      "thread": "producer_thread",
+      "kind": "atomic_store",
+      "object": "ready",
+      "value": true,
+      "memory_order": "release",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_store_flag", "event_kind": "store", "operation": null, "memory_order": "release"},
+        {"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}
+      ]
+    }
+  ],
+  "properties": [
+    {
+      "id": "published_counter_is_one",
+      "description": "The observer sees counter value one after acquire publication.",
+      "assertion_event": "assert_counter",
+      "evidence": [{"kind": "scenario_property", "property_index": 0}]
+    }
+  ],
+  "relations": [
+    {"kind": "synchronizes_with", "from": "publish_ready", "to": "wait_ready", "objects": ["ready"]},
+    {"kind": "publishes", "from": "publish_ready", "to": "wait_ready", "objects": ["counter"]}
+  ],
+  "assumptions": ["Exactly one producer is created."],
+  "abstractions": ["The fixture models only counter publication."]
+}

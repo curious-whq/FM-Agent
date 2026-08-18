@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "name": "jemalloc_arena_migration",
+  "description": "Thread arena migration, nthreads accounting, and tcache reassociation.",
+  "symbol_prefixes": [
+    "jet_",
+    "je_"
+  ],
+  "atomic_order_values": {
+    "0": "relaxed",
+    "1": "acquire",
+    "2": "release",
+    "3": "acq_rel",
+    "4": "seq_cst"
+  },
+  "thread_entries": [
+    "migrate_worker"
+  ],
+  "focus_functions": [
+    "migrate_worker",
+    "thread_migrate_arena",
+    "arena_migrate",
+    "arena_nthreads_get",
+    "arena_nthreads_inc",
+    "arena_nthreads_dec",
+    "tsd_arena_get",
+    "tsd_arena_set",
+    "tcache_arena_associate",
+    "tcache_arena_dissociate",
+    "tcache_arena_reassociate"
+  ],
+  "focus_files": [
+    "test/unit/arenas_management.c",
+    "src/arenas_management.c",
+    "src/arena.c",
+    "src/tcache.c",
+    "include/jemalloc/internal/arena_inlines.h"
+  ],
+  "infrastructure_files": [
+    "include/jemalloc/internal/atomic.h",
+    "include/jemalloc/internal/atomic_gcc_atomic.h",
+    "include/jemalloc/internal/witness.h",
+    "include/jemalloc/internal/mutex.h"
+  ],
+  "keywords": [
+    "migrate",
+    "arena",
+    "nthreads",
+    "tcache"
+  ],
+  "top_k": 20,
+  "max_per_function_pair": 3,
+  "atomic_roots": [
+    "migrate_worker",
+    "test_thread_migrate_arena",
+    "arena_nthreads_get",
+    "arena_nthreads_inc",
+    "arena_nthreads_dec"
+  ],
+  "properties": [
+    "After migration, old_arena.nthreads decreases by one.",
+    "After migration, new_arena.nthreads increases by one.",
+    "The worker tsd arena pointer refers to new_arena.",
+    "An active tcache is reassociated with new_arena."
+  ],
+  "source_seeds": [
+    {
+      "function": "migrate_worker",
+      "file": "test/unit/arenas_management.c",
+      "line": 100,
+      "role": "worker entry and postcondition checks"
+    },
+    {
+      "function": "test_thread_migrate_arena",
+      "file": "test/unit/arenas_management.c",
+      "line": 209,
+      "role": "observer thread and nthreads assertions"
+    },
+    {
+      "function": "thread_migrate_arena",
+      "file": "include/jemalloc/internal/arena_inlines.h",
+      "line": 61,
+      "role": "migration protocol orchestrator"
+    },
+    {
+      "function": "arena_migrate",
+      "file": "src/arenas_management.c",
+      "line": 190,
+      "role": "arena accounting and tsd state transition"
+    },
+    {
+      "function": "arena_nthreads_get",
+      "file": "src/arena.c",
+      "line": 1671,
+      "role": "relaxed atomic observer"
+    },
+    {
+      "function": "arena_nthreads_inc",
+      "file": "src/arena.c",
+      "line": 1676,
+      "role": "relaxed atomic increment"
+    },
+    {
+      "function": "arena_nthreads_dec",
+      "file": "src/arena.c",
+      "line": 1681,
+      "role": "relaxed atomic decrement"
+    },
+    {
+      "function": "tcache_arena_reassociate",
+      "file": "src/tcache.c",
+      "line": 762,
+      "role": "tcache ownership transition"
+    },
+    {
+      "function": "tcache_arena_dissociate",
+      "file": "src/tcache.c",
+      "line": 751,
+      "role": "old arena detachment"
+    },
+    {
+      "function": "tcache_arena_associate",
+      "file": "src/tcache.c",
+      "line": 735,
+      "role": "new arena attachment"
+    }
+  ],
+  "assumptions": [
+    "The test main and thd_create wrapper model the caller environment.",
+    "The migration scenario uses one worker thread and the test's main observer thread.",
+    "SVF MHP and Andersen alias results are candidate evidence, not a bug verdict."
+  ]
+}

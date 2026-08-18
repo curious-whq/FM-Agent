@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "bitcode": "synthetic.bc",
+  "scenario": "counter_publication",
+  "atomic_roots": ["observer", "producer"],
+  "max_call_depth": 1,
+  "summary": {
+    "actual_root_count": 2,
+    "event_function_count": 5,
+    "event_family_count": 5,
+    "lowered_instruction_count": 5
+  },
+  "actual_roots": ["observer", "producer"],
+  "event_functions": [
+    {
+      "function": "atomic_compare_exchange_slot",
+      "canonical_function": "atomic_compare_exchange_slot",
+      "call_chains": [
+        ["observer", "atomic_compare_exchange_slot"],
+        ["producer", "atomic_compare_exchange_slot"]
+      ],
+      "canonical_call_chains": [
+        ["observer", "atomic_compare_exchange_slot"],
+        ["producer", "atomic_compare_exchange_slot"]
+      ],
+      "call_site_order_evidence": [
+        {
+          "caller": "observer",
+          "canonical_caller": "observer",
+          "ir_line": 13,
+          "constant_arguments": [
+            {"index": 3, "bit_width": 32, "value": 2},
+            {"index": 4, "bit_width": 32, "value": 0}
+          ],
+          "requested_order_value": 0,
+          "requested_order": "relaxed",
+          "requested_success_order_value": 2,
+          "requested_success_order": "release",
+          "requested_failure_order_value": 0,
+          "requested_failure_order": "relaxed",
+          "instruction": "call atomic_compare_exchange_slot(slot, expected, desired, release, relaxed)"
+        },
+        {
+          "caller": "producer",
+          "canonical_caller": "producer",
+          "ir_line": 22,
+          "constant_arguments": [
+            {"index": 3, "bit_width": 32, "value": 2},
+            {"index": 4, "bit_width": 32, "value": 0}
+          ],
+          "requested_order_value": 0,
+          "requested_order": "relaxed",
+          "requested_success_order_value": 2,
+          "requested_success_order": "release",
+          "requested_failure_order_value": 0,
+          "requested_failure_order": "relaxed",
+          "instruction": "call atomic_compare_exchange_slot(slot, expected, desired, release, relaxed)"
+        }
+      ],
+      "families": [
+        {
+          "kind": "cmpxchg",
+          "operation": null,
+          "lowered_order_alternatives": ["monotonic", "release"],
+          "instruction_count": 1,
+          "instructions": []
+        }
+      ]
+    },
+    {
+      "function": "atomic_add",
+      "canonical_function": "atomic_add",
+      "call_chains": [["producer", "atomic_add"]],
+      "canonical_call_chains": [["producer", "atomic_add"]],
+      "call_site_order_evidence": [
+        {
+          "caller": "producer",
+          "canonical_caller": "producer",
+          "ir_line": 20,
+          "constant_arguments": [
+            {"index": 1, "bit_width": 32, "value": 1},
+            {"index": 2, "bit_width": 32, "value": 0}
+          ],
+          "requested_order_value": 0,
+          "requested_order": "relaxed",
+          "instruction": "call atomic_add(counter, 1, relaxed)"
+        }
+      ],
+      "families": [
+        {
+          "kind": "atomicrmw",
+          "operation": "add",
+          "lowered_order_alternatives": ["monotonic"],
+          "instruction_count": 1,
+          "instructions": []
+        }
+      ]
+    },
+    {
+      "function": "atomic_load_counter",
+      "canonical_function": "atomic_load_counter",
+      "call_chains": [["observer", "atomic_load_counter"]],
+      "canonical_call_chains": [["observer", "atomic_load_counter"]],
+      "call_site_order_evidence": [
+        {
+          "caller": "observer",
+          "canonical_caller": "observer",
+          "ir_line": 11,
+          "constant_arguments": [{"index": 1, "bit_width": 32, "value": 0}],
+          "requested_order_value": 0,
+          "requested_order": "relaxed",
+          "instruction": "call atomic_load_counter(counter, relaxed)"
+        }
+      ],
+      "families": [
+        {
+          "kind": "load",
+          "operation": null,
+          "lowered_order_alternatives": ["monotonic"],
+          "instruction_count": 1,
+          "instructions": []
+        }
+      ]
+    },
+    {
+      "function": "atomic_load_flag",
+      "canonical_function": "atomic_load_flag",
+      "call_chains": [["observer", "atomic_load_flag"]],
+      "canonical_call_chains": [["observer", "atomic_load_flag"]],
+      "call_site_order_evidence": [
+        {
+          "caller": "observer",
+          "canonical_caller": "observer",
+          "ir_line": 12,
+          "constant_arguments": [{"index": 1, "bit_width": 32, "value": 1}],
+          "requested_order_value": 1,
+          "requested_order": "acquire",
+          "instruction": "call atomic_load_flag(flag, acquire)"
+        }
+      ],
+      "families": [
+        {
+          "kind": "load",
+          "operation": null,
+          "lowered_order_alternatives": ["acquire"],
+          "instruction_count": 1,
+          "instructions": []
+        }
+      ]
+    },
+    {
+      "function": "atomic_store_flag",
+      "canonical_function": "atomic_store_flag",
+      "call_chains": [["producer", "atomic_store_flag"]],
+      "canonical_call_chains": [["producer", "atomic_store_flag"]],
+      "call_site_order_evidence": [
+        {
+          "caller": "producer",
+          "canonical_caller": "producer",
+          "ir_line": 21,
+          "constant_arguments": [
+            {"index": 1, "bit_width": 1, "value": true},
+            {"index": 2, "bit_width": 32, "value": 2}
+          ],
+          "requested_order_value": 2,
+          "requested_order": "release",
+          "instruction": "call atomic_store_flag(flag, true, release)"
+        }
+      ],
+      "families": [
+        {
+          "kind": "store",
+          "operation": null,
+          "lowered_order_alternatives": ["release"],
+          "instruction_count": 1,
+          "instructions": []
+        }
+      ]
+    }
+  ],
+  "limitations": ["Synthetic evidence fixture for generator regression."]
+}

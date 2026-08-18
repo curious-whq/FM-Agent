@@ -1,0 +1,25 @@
+[SPEC]
+Unit: src/tcache.c
+
+tcache_handoff(tcache_t *tcache) -> void
+
+Pre-condition:
+  - the producer owns the slot array being published
+  - the consumer has not drained this publication before
+
+Post-condition:
+  - the consumer that acquires the publication observes all filled slots
+
+Concurrency-contract:
+  Shared-state:
+    - tcache_slots[TCACHE_CAP]: plain int array; written by producer before publication, read by consumer after acquire
+    - tcache_fill: atomic uint; written by producer (release store), read by consumer (acquire load)
+  Thread-roles:
+    - tcache_producer: tcache_publish; fills slots, then publishes the count
+    - tcache_consumer: tcache_drain_sum; acquires the count, then drains
+  Atomicity-invariant:
+    - a consumer that observes tcache_fill == TCACHE_CAP sees the full slot contents
+    - total drained sum == 1 + 2 + ... + TCACHE_CAP
+  Synchronization:
+    - tcache_fill store must be release; consumer load must be acquire
+[SPEC]

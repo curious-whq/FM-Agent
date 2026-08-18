@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "mutations": [
+    {
+      "name": "duplicate_observer_value",
+      "event": "observer_prepend_second",
+      "operator": "replace_all_in_event",
+      "old": "PROTOCOL_VALUE_OBSERVER_SECOND + 1",
+      "new": "PROTOCOL_VALUE_OBSERVER_FIRST + 1",
+      "occurrences": 2
+    },
+    {
+      "name": "omit_producer_second",
+      "event": "producer_prepend_second",
+      "operator": "omit_event_body"
+    },
+    {
+      "name": "omit_drain_reversal",
+      "event": "drain_pending",
+      "operator": "replace_in_event",
+      "old": "protocol_reversed_drain_pending[--protocol_count_drain_pending]",
+      "new": "protocol_reversed_drain_pending[PROTOCOL_SEQUENCE_CAPACITY - protocol_count_drain_pending]; protocol_count_drain_pending--"
+    }
+  ]
+}

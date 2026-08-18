@@ -1,0 +1,7 @@
+{
+  "shared_state": "/* Public surface of the unit under test (unit.c). */\nextern void tcache_init(void);\nextern void tcache_publish(void);\nextern bool tcache_fill_ready(void);\nextern unsigned tcache_drain_sum(void);",
+  "thread_functions": "static void *tcache_producer(void *arg) {\n    (void)arg;\n    tcache_publish();\n    return NULL;\n}\nstatic void *tcache_consumer(void *arg) {\n    (void)arg;\n    while (!tcache_fill_ready()) { }\n    FM_ASSERT(tcache_drain_sum() == 10);\n    return NULL;\n}",
+  "init": "tcache_init();",
+  "assertions": "FM_ASSERT(tcache_drain_sum() == 10);",
+  "thread_entries": ["tcache_producer", "tcache_consumer"]
+}

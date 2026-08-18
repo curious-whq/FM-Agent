@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "protocol": "test/concurrency/protocol_ir/epoch_fixture/versioned_snapshot.protocol.json",
+  "protocol_sha256": "03247c7948e4a0daaf44eea7029bc597f66048dd0e2130055093dc3b50127640",
+  "harness_sha256": "2e82163bdbe120f125ceb9726914be7de01d7fe792c704cbf18d23e9f222ed13",
+  "event_count": 19,
+  "events": [
+    {
+      "event": "reader_load_version",
+      "kind": "atomic_load",
+      "thread": "reader_thread",
+      "line": 28
+    },
+    {
+      "event": "reader_announce",
+      "kind": "atomic_store",
+      "thread": "reader_thread",
+      "line": 31
+    },
+    {
+      "event": "reader_confirm_version",
+      "kind": "atomic_load",
+      "thread": "reader_thread",
+      "line": 34
+    },
+    {
+      "event": "reader_correct_announcement",
+      "kind": "atomic_store",
+      "thread": "reader_thread",
+      "line": 37
+    },
+    {
+      "event": "reader_load_published",
+      "kind": "atomic_load",
+      "thread": "reader_thread",
+      "line": 42
+    },
+    {
+      "event": "reader_assert_old",
+      "kind": "assert",
+      "thread": "reader_thread",
+      "line": 45
+    },
+    {
+      "event": "reader_assert_new",
+      "kind": "assert",
+      "thread": "reader_thread",
+      "line": 50
+    },
+    {
+      "event": "reader_quiescent",
+      "kind": "atomic_store",
+      "thread": "reader_thread",
+      "line": 55
+    },
+    {
+      "event": "writer_initialize",
+      "kind": "plain_write",
+      "thread": "writer_thread",
+      "line": 65
+    },
+    {
+      "event": "writer_publish",
+      "kind": "atomic_store",
+      "thread": "writer_thread",
+      "line": 68
+    },
+    {
+      "event": "writer_advance_version",
+      "kind": "atomic_rmw",
+      "thread": "writer_thread",
+      "line": 71
+    },
+    {
+      "event": "writer_wait_quiescent",
+      "kind": "atomic_wait",
+      "thread": "writer_thread",
+      "line": 74
+    },
+    {
+      "event": "writer_retire_old",
+      "kind": "plain_write",
+      "thread": "writer_thread",
+      "line": 78
+    },
+    {
+      "event": "create_reader",
+      "kind": "thread_create",
+      "thread": "observer_thread",
+      "line": 92
+    },
+    {
+      "event": "create_writer",
+      "kind": "thread_create",
+      "thread": "observer_thread",
+      "line": 95
+    },
+    {
+      "event": "join_reader",
+      "kind": "thread_join",
+      "thread": "observer_thread",
+      "line": 98
+    },
+    {
+      "event": "join_writer",
+      "kind": "thread_join",
+      "thread": "observer_thread",
+      "line": 101
+    },
+    {
+      "event": "assert_new_ready",
+      "kind": "assert",
+      "thread": "observer_thread",
+      "line": 104
+    },
+    {
+      "event": "assert_old_retired",
+      "kind": "assert",
+      "thread": "observer_thread",
+      "line": 107
+    }
+  ]
+}

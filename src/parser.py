@@ -190,3 +190,64 @@ def parse_input_function(file_path):
     func = '\n'.join(numbered_lines)
 
     return func, nl_spec, knowledge
+
+
+_CONCURRENCY_SECTIONS = (
+    "Shared-state",
+    "Thread-roles",
+    "Atomicity-invariant",
+    "Synchronization",
+)
+
+
+def parse_concurrency_contract(spec):
+    """Extract the Concurrency-contract block from a spec's text.
+
+    Returns a dict like:
+        {
+            "Shared-state": ["<name>: <type>; accessed by <fns>; <kind>", ...],
+            "Thread-roles": [...],
+            "Atomicity-invariant": [...],
+            "Synchronization": [...],
+        }
+    or None when the spec has no Concurrency-contract section.
+
+    The block lives inside the [SPEC] markers, after Post-condition:
+        <C> Concurrency-contract:
+        <C>   Shared-state:
+        <C>     - ...
+    """
+    if not spec:
+        return None
+    # Tolerate raw file text with comment prefixes (the real pipeline strips
+    # them, but harness synthesis may receive the spec in raw form).
+    cleaned = "\n".join(_strip_section_comment_prefix(line) for line in spec.splitlines())
+    contract_match = re.search(
+        r'Concurrency-contract:\s*\n(.*?)(?=\[SPEC\]|\Z)', cleaned, re.DOTALL
+    )
+    if not contract_match:
+        return None
+    body = contract_match.group(1)
+    contract = {}
+    current = None
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("- "):
+            if current is not None:
+                contract.setdefault(current, []).append(stripped[2:].strip())
+            continue
+        if stripped.rstrip(":").strip() in _CONCURRENCY_SECTIONS:
+            current = stripped.rstrip(":").strip()
+            contract.setdefault(current, [])
+            continue
+        # Unlabeled line directly under a section header
+        if current is not None:
+            contract.setdefault(current, []).append(stripped)
+    return contract or None
+
+
+def spec_has_concurrency_contract(spec):
+    """True when the spec carries a Concurrency-contract block."""
+    return parse_concurrency_contract(spec) is not None

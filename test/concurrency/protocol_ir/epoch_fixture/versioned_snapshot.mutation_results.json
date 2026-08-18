@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "harness": "test/concurrency/protocol_ir/epoch_fixture/versioned_snapshot.generated.c",
+  "mutation_config": "test/concurrency/protocol_ir/epoch_fixture/versioned_snapshot.mutations.json",
+  "memory_model": "rc11",
+  "expected": {
+    "baseline": "success",
+    "mutants": "failure"
+  },
+  "baseline": {
+    "status": "success",
+    "returncode": 0,
+    "summary": "GenMC completed without reporting a violation.",
+    "diagnostic": null,
+    "complete_executions": 8
+  },
+  "mutants": [
+    {
+      "name": "publish_before_initialization",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Non-atomic race!",
+        "complete_executions": 1
+      }
+    },
+    {
+      "name": "retire_before_quiescence",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Safety violation!",
+        "complete_executions": null
+      }
+    },
+    {
+      "name": "observe_before_announcement",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Safety violation!",
+        "complete_executions": null
+      }
+    }
+  ],
+  "ok": true,
+  "failures": []
+}

@@ -1,0 +1,7 @@
+{
+  "shared_state": "/* Public surface of the unit under test (unit.c). */\nextern void cleanup_init(void);\nextern bool unregister_once(void);\nextern unsigned cleanup_count(void);\nextern unsigned cleanup_calls(void);",
+  "thread_functions": "static void *cleanup_worker_a(void *arg) {\n    (void)arg;\n    (void)unregister_once();\n    (void)unregister_once();\n    return NULL;\n}\nstatic void *cleanup_worker_b(void *arg) {\n    (void)arg;\n    (void)unregister_once();\n    (void)unregister_once();\n    return NULL;\n}",
+  "init": "cleanup_init();",
+  "assertions": "FM_ASSERT(cleanup_count() == 0);\nFM_ASSERT(cleanup_calls() == 1);",
+  "thread_entries": ["cleanup_worker_a", "cleanup_worker_b"]
+}

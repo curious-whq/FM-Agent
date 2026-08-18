@@ -1,0 +1,25 @@
+[SPEC]
+Unit: src/background_thread.c
+
+background_thread_cleanup(tsd_t *tsd) -> void
+
+Pre-condition:
+  - the caller owns (or races to own) the cleanup of one membership
+
+Post-condition:
+  - membership_count decreases by exactly one across all concurrent cleanups
+  - exactly one cleanup attempt reports success
+
+Concurrency-contract:
+  Shared-state:
+    - membership_count: atomic uint; decremented (relaxed fetch_sub) by the winning cleanup
+    - unregistered: atomic bool; CAS flag (acq_rel success / acquire failure)
+    - unregister_calls: atomic uint; incremented (relaxed fetch_add) on success
+  Thread-roles:
+    - cleanup_worker: calls unregister_once (possibly repeatedly); only the CAS winner decrements
+  Atomicity-invariant:
+    - after all cleanup workers finish, membership_count == 0 and unregister_calls == 1
+  Synchronization:
+    - the unregistered flag CAS must be acq_rel on success (publication of the decrement)
+    - membership accounting uses relaxed atomics only
+[SPEC]

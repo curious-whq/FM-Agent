@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "bitcode": "synthetic.bc",
+  "scenario": "counter_publication",
+  "control_roots": ["producer"],
+  "summary": {"predicate_count": 1},
+  "predicates": [
+    {
+      "function": "producer",
+      "canonical_function": "producer",
+      "comparison": {
+        "predicate": "eq",
+        "operand_type": "i1",
+        "lhs": "%pending",
+        "rhs": "true",
+        "rhs_kind": "boolean",
+        "ir_line": 19,
+        "debug_id": null,
+        "block": "entry",
+        "lhs_provenance": {
+          "value": "%pending",
+          "steps": [{"kind": "call", "result": "%pending", "callee": "pending_get", "canonical_callee": "pending_get", "ir_line": 18}],
+          "accessors": ["pending_get"],
+          "complete": true
+        }
+      },
+      "branch": {"ir_line": 20, "true_label": "run", "false_label": "done"},
+      "true_only_calls": ["atomic_add"],
+      "false_only_calls": []
+    }
+  ],
+  "limitations": ["Synthetic control-flow evidence fixture."]
+}

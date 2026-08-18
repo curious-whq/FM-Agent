@@ -1,0 +1,7 @@
+{
+  "shared_state": "/* Public surface of the unit under test (unit.c). */\nextern void arena_model_init(void);\nextern void arena_migrate(void);\nextern bool migrate_done_flag(void);\nextern void arena_migrate_finish(void);\nextern bool migrate_should_exit(void);\nextern unsigned arena_old_count(void);\nextern unsigned arena_new_count(void);\nextern int arena_tsd_value(void);",
+  "thread_functions": "static void *migrate_observer(void *arg) {\n    (void)arg;\n    while (!migrate_done_flag()) { }\n    FM_ASSERT(arena_old_count() == 0);\n    FM_ASSERT(arena_new_count() == 1);\n    FM_ASSERT(arena_tsd_value() == ARENA_NEW);\n    arena_migrate_finish();\n    return NULL;\n}\nstatic void *migrate_worker(void *arg) {\n    (void)arg;\n    arena_migrate();\n    while (!migrate_should_exit()) { }\n    return NULL;\n}",
+  "init": "arena_model_init();",
+  "assertions": "FM_ASSERT(arena_old_count() == 0);\nFM_ASSERT(arena_new_count() == 1);\nFM_ASSERT(arena_tsd_value() == ARENA_NEW);",
+  "thread_entries": ["migrate_observer", "migrate_worker"]
+}

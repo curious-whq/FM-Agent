@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent Protocol Evidence Variant",
+  "type": "object",
+  "required": ["schema_version", "id", "evidence_inputs"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "description": {"type": "string"},
+    "evidence_inputs": {
+      "type": "object",
+      "required": ["concurrency_slice", "atomic_events"],
+      "properties": {
+        "concurrency_slice": {"type": "string"},
+        "atomic_events": {"type": "string"},
+        "control_flow": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "symbol_substitutions": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "source_lines": {
+      "type": "object",
+      "additionalProperties": {"type": "integer", "minimum": 1}
+    },
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "abstractions": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,90 @@
+{
+  "cases": [
+    {
+      "case": "arena_migration",
+      "baseline": "success",
+      "mutants": [
+        {
+          "name": "relaxed_publication",
+          "desc": "migrate_done stored relaxed: observer may see completion before the count updates are visible",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "skip_old_decrement",
+          "desc": "arena_nthreads_dec removed: old arena membership is never released",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "skip_new_increment",
+          "desc": "arena_nthreads_inc removed: new arena membership is never registered",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "publish_before_transfer",
+          "desc": "completion published before the accounting transfer: observers can validate stale state",
+          "status": "failure",
+          "killed": true
+        }
+      ],
+      "killed": 4
+    },
+    {
+      "case": "lifecycle_cleanup",
+      "baseline": "success",
+      "mutants": [
+        {
+          "name": "skip_cas_guard",
+          "desc": "unconditional decrement: both racing cleanups remove membership (count underflows)",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "decrement_twice",
+          "desc": "winning cleanup removes two memberships instead of one",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "pre_decrement",
+          "desc": "decrement performed before the CAS is won: losers decrement too",
+          "status": "failure",
+          "killed": true
+        }
+      ],
+      "killed": 3
+    },
+    {
+      "case": "tcache_transfer",
+      "baseline": "success",
+      "mutants": [
+        {
+          "name": "relaxed_publish",
+          "desc": "fill count published relaxed: consumer may acquire a full count over stale slot contents",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "relaxed_consume",
+          "desc": "all consume-path loads relaxed (gate + drain): consumer can see a full count over stale slot contents",
+          "status": "failure",
+          "killed": true
+        },
+        {
+          "name": "lost_slot",
+          "desc": "producer fills only three slots but publishes a count of four",
+          "status": "failure",
+          "killed": true
+        }
+      ],
+      "killed": 3
+    }
+  ],
+  "total_cases": 3,
+  "baseline_ok": 3,
+  "total_mutants": 10,
+  "mutants_killed": 10,
+  "detection_rate": 1.0
+}

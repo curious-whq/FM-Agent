@@ -238,6 +238,7 @@ def run_opencode_traced(
     output_files=None,
     summary=None,
     metadata=None,
+    timeout_seconds=OPENCODE_TIMEOUT_SECONDS,
 ):
     event_id = new_event_id("opencode")
     started = utc_now_iso()
@@ -249,7 +250,7 @@ def run_opencode_traced(
     stdin_thread = None
     try:
         proc, log_thread, stdin_thread = _start_opencode_process(proj_dir, work_dir, event_id, command, opencode_log_path)
-        exit_code, error = _wait_opencode_process(proc, command, stage)
+        exit_code, error = _wait_opencode_process(proc, command, stage, timeout_seconds=timeout_seconds)
         if error:
             raise subprocess.CalledProcessError(exit_code, command_argv(command))
         if log_thread:

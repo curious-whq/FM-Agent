@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "properties": [
+    "The drained bounded sequence contains every contender value exactly once and preserves each contender's program order."
+  ],
+  "protocol_seeds": [
+    {"function": "observer", "file": "sequence_synthetic.c", "line": 10, "role": "observer contender"},
+    {"function": "producer", "file": "sequence_synthetic.c", "line": 20, "role": "worker contender"}
+  ],
+  "selection": {
+    "thread_edges": [
+      {"creator": "spawn", "thread_entry": "producer", "via": "pthread_create"}
+    ]
+  }
+}

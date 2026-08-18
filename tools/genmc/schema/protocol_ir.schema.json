@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-agent.local/schema/protocol-ir-v1.json",
+  "title": "FM-Agent Concurrent Protocol IR",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "description",
+    "evidence_inputs",
+    "objects",
+    "threads",
+    "events",
+    "properties",
+    "abstractions"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "description": {"type": "string", "minLength": 1},
+    "evidence_inputs": {
+      "type": "object",
+      "required": ["concurrency_slice", "atomic_events"],
+      "properties": {
+        "concurrency_slice": {"type": "string", "minLength": 1},
+        "atomic_events": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+          ]
+        },
+        "control_flow": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "objects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/object"}
+    },
+    "threads": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/thread"}
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/event"}
+    },
+    "properties": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/property"}
+    },
+    "relations": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/relation"},
+      "default": []
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {"type": "string"},
+      "default": []
+    },
+    "abstractions": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "value": {
+      "type": ["boolean", "integer", "string", "null"]
+    },
+    "expression": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["const"],
+          "properties": {"const": {"$ref": "#/$defs/value"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["object"],
+          "properties": {"object": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["variable"],
+          "properties": {"variable": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "args"],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": ["eq", "ne", "lt", "le", "gt", "ge", "add", "sub", "and", "or", "not", "length", "contains", "all_unique", "before"]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"$ref": "#/$defs/expression"}
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "evidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "function", "file", "line"],
+          "properties": {
+            "kind": {"const": "source"},
+            "function": {"type": "string", "minLength": 1},
+            "file": {"type": "string", "minLength": 1},
+            "line": {"type": "integer", "minimum": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "function", "event_kind"],
+          "properties": {
+            "kind": {"const": "atomic_event"},
+            "function": {"type": "string", "minLength": 1},
+            "event_kind": {"enum": ["load", "store", "atomicrmw", "cmpxchg", "fence"]},
+            "operation": {"type": ["string", "null"]},
+            "memory_order": {"enum": ["relaxed", "consume", "acquire", "release", "acq_rel", "seq_cst"]},
+            "success_memory_order": {"enum": ["relaxed", "acquire", "release", "acq_rel", "seq_cst"]},
+            "failure_memory_order": {"enum": ["relaxed", "acquire", "seq_cst"]},
+            "arguments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["index", "bit_width", "role", "value"],
+                "properties": {
+                  "index": {"type": "integer", "minimum": 0},
+                  "bit_width": {"type": "integer", "minimum": 1},
+                  "role": {"type": "string", "minLength": 1},
+                  "value": {"$ref": "#/$defs/value"}
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {"properties": {"event_kind": {"const": "cmpxchg"}}},
+              "then": {"required": ["success_memory_order", "failure_memory_order"]},
+              "else": {"required": ["memory_order"]}
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "creator", "thread_entry", "via"],
+          "properties": {
+            "kind": {"const": "thread_edge"},
+            "creator": {"type": "string", "minLength": 1},
+            "thread_entry": {"type": "string", "minLength": 1},
+            "via": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "property_index"],
+          "properties": {
+            "kind": {"const": "scenario_property"},
+            "property_index": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "assumption_index"],
+          "properties": {
+            "kind": {"const": "scenario_assumption"},
+            "assumption_index": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "function",
+            "predicate",
+            "operand_type",
+            "rhs",
+            "rhs_kind",
+            "branch",
+            "guarded_call",
+            "accessor",
+            "abstract_object",
+            "abstract_guard"
+          ],
+          "properties": {
+            "kind": {"const": "control_predicate"},
+            "function": {"type": "string", "minLength": 1},
+            "predicate": {"type": "string", "minLength": 1},
+            "operand_type": {"type": "string", "minLength": 1},
+            "rhs": {"type": "string"},
+            "rhs_kind": {"enum": ["null", "boolean", "integer", "ssa", "global", "other"]},
+            "branch": {"enum": ["true", "false"]},
+            "guarded_call": {"type": "string", "minLength": 1},
+            "accessor": {"type": "string", "minLength": 1},
+            "abstract_object": {"$ref": "#/$defs/id"},
+            "abstract_guard": {"$ref": "#/$defs/expression"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "object": {
+      "type": "object",
+      "required": ["id", "storage", "data_type", "atomic", "initial"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "storage": {"enum": ["shared", "thread_local", "environment"]},
+        "data_type": {"enum": ["bool", "int", "uint", "enum", "pointer", "opaque", "sequence"]},
+        "atomic": {"type": "boolean"},
+        "initial": {"$ref": "#/$defs/value"},
+        "values": {"type": "array", "items": {"$ref": "#/$defs/value"}},
+        "concrete_values": {
+          "type": "object",
+          "required": ["null", "non_null"],
+          "properties": {
+            "null": {"$ref": "#/$defs/value"},
+            "non_null": {"$ref": "#/$defs/value"}
+          },
+          "additionalProperties": false
+        },
+        "description": {"type": "string"},
+        "capacity": {"type": "integer", "minimum": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"data_type": {"const": "sequence"}}},
+          "then": {"required": ["capacity", "values"]}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "thread": {
+      "type": "object",
+      "required": ["id", "role", "entry", "events"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "role": {"enum": ["observer", "worker", "environment", "background"]},
+        "entry": {"type": "string", "minLength": 1},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      },
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "required": ["id", "thread", "kind", "evidence"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "thread": {"$ref": "#/$defs/id"},
+        "kind": {
+          "enum": ["thread_create", "thread_join", "atomic_load", "atomic_store", "atomic_rmw", "atomic_compare_exchange", "atomic_sequence_prepend", "atomic_sequence_drain", "atomic_wait", "plain_read", "plain_write", "assert"]
+        },
+        "object": {"$ref": "#/$defs/id"},
+        "target_thread": {"$ref": "#/$defs/id"},
+        "target_sequence": {"$ref": "#/$defs/id"},
+        "operation": {"enum": ["add", "sub", "and", "or", "xor", "exchange"]},
+        "value": {"$ref": "#/$defs/value"},
+        "memory_order": {"enum": ["relaxed", "consume", "acquire", "release", "acq_rel", "seq_cst"]},
+        "success_memory_order": {"enum": ["relaxed", "acquire", "release", "acq_rel", "seq_cst"]},
+        "failure_memory_order": {"enum": ["relaxed", "acquire", "seq_cst"]},
+        "expected": {"$ref": "#/$defs/expression"},
+        "desired": {"$ref": "#/$defs/value"},
+        "weak": {"type": "boolean"},
+        "retry": {"type": "boolean"},
+        "bind": {"$ref": "#/$defs/id"},
+        "predicate": {"enum": ["eq", "ne", "lt", "le", "gt", "ge"]},
+        "condition": {"$ref": "#/$defs/expression"},
+        "guard": {"$ref": "#/$defs/expression"},
+        "expression": {"$ref": "#/$defs/expression"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["atomic_load", "atomic_store", "atomic_rmw", "atomic_wait"]}}},
+          "then": {"required": ["object", "memory_order"]}
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["atomic_load", "plain_read"]}}},
+          "then": {"required": ["bind"]}
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["atomic_store", "plain_write"]}}},
+          "then": {
+            "oneOf": [
+              {"required": ["value"], "not": {"required": ["expression"]}},
+              {"required": ["expression"], "not": {"required": ["value"]}}
+            ]
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "atomic_wait"}}},
+          "then": {
+            "oneOf": [
+              {"required": ["value"], "not": {"anyOf": [{"required": ["expected"]}, {"required": ["predicate"]}]}},
+              {"required": ["expected", "predicate"], "not": {"required": ["value"]}}
+            ]
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "atomic_rmw"}}},
+          "then": {"required": ["operation", "value"]}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "atomic_compare_exchange"}}},
+          "then": {
+            "required": ["object", "expected", "desired", "success_memory_order", "failure_memory_order", "weak", "retry"]
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "atomic_sequence_prepend"}}},
+          "then": {
+            "required": ["object", "expected", "value", "success_memory_order", "failure_memory_order", "weak", "retry"]
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "atomic_sequence_drain"}}},
+          "then": {
+            "required": ["object", "target_sequence", "operation", "memory_order"]
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["plain_read", "plain_write"]}}},
+          "then": {"required": ["object"]}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "assert"}}},
+          "then": {"required": ["expression"]}
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["thread_create", "thread_join"]}}},
+          "then": {"required": ["target_thread"]}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "property": {
+      "type": "object",
+      "required": ["id", "description", "assertion_event", "evidence"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "description": {"type": "string", "minLength": 1},
+        "assertion_event": {"$ref": "#/$defs/id"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}}
+      },
+      "additionalProperties": false
+    },
+    "relation": {
+      "type": "object",
+      "required": ["kind", "from", "to"],
+      "properties": {
+        "kind": {"enum": ["synchronizes_with", "publishes", "ownership_transfer"]},
+        "from": {"$ref": "#/$defs/id"},
+        "to": {"$ref": "#/$defs/id"},
+        "objects": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

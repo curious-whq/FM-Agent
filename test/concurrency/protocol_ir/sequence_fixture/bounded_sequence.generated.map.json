@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "protocol": "test/concurrency/protocol_ir/sequence_fixture/bounded_sequence.protocol.json",
+  "protocol_sha256": "fb20a20fe6aa7473a7ca04b0ce013e9aa7ef3b676879b285fb892d5504a63d51",
+  "harness_sha256": "97c491586f0826f7977b048991c886f86d7c85aa5f1e36f1e4b7c3d88d7b3a79",
+  "event_count": 8,
+  "events": [
+    {
+      "event": "producer_prepend_first",
+      "kind": "atomic_sequence_prepend",
+      "thread": "producer_thread",
+      "line": 69
+    },
+    {
+      "event": "producer_prepend_second",
+      "kind": "atomic_sequence_prepend",
+      "thread": "producer_thread",
+      "line": 76
+    },
+    {
+      "event": "create_producer",
+      "kind": "thread_create",
+      "thread": "observer_thread",
+      "line": 91
+    },
+    {
+      "event": "observer_prepend_first",
+      "kind": "atomic_sequence_prepend",
+      "thread": "observer_thread",
+      "line": 94
+    },
+    {
+      "event": "observer_prepend_second",
+      "kind": "atomic_sequence_prepend",
+      "thread": "observer_thread",
+      "line": 101
+    },
+    {
+      "event": "join_producer",
+      "kind": "thread_join",
+      "thread": "observer_thread",
+      "line": 108
+    },
+    {
+      "event": "drain_pending",
+      "kind": "atomic_sequence_drain",
+      "thread": "observer_thread",
+      "line": 111
+    },
+    {
+      "event": "assert_sequence",
+      "kind": "assert",
+      "thread": "observer_thread",
+      "line": 125
+    }
+  ]
+}

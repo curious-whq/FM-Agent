@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "id": "versioned_snapshot_retirement",
+  "description": "A finite reader announces a validated version while a publisher advances it before retiring an old payload.",
+  "evidence_inputs": {
+    "concurrency_slice": "concurrency_slice.json",
+    "atomic_events": "atomic_events.json"
+  },
+  "objects": [
+    {"id": "version", "storage": "shared", "data_type": "int", "atomic": true, "initial": 0},
+    {"id": "announcement", "storage": "shared", "data_type": "int", "atomic": true, "initial": -1},
+    {"id": "published", "storage": "shared", "data_type": "int", "atomic": true, "initial": "old_value", "values": ["old_value", "new_value"]},
+    {"id": "old_payload", "storage": "shared", "data_type": "int", "atomic": false, "initial": 8},
+    {"id": "new_payload", "storage": "shared", "data_type": "int", "atomic": false, "initial": 0}
+  ],
+  "threads": [
+    {
+      "id": "observer_thread",
+      "role": "observer",
+      "entry": "observer",
+      "events": ["create_reader", "create_writer", "join_reader", "join_writer", "assert_new_ready", "assert_old_retired"],
+      "evidence": [{"kind": "source", "function": "observer", "file": "versioned_snapshot_synthetic.c", "line": 30}]
+    },
+    {
+      "id": "reader_thread",
+      "role": "worker",
+      "entry": "reader",
+      "events": ["reader_load_version", "reader_announce", "reader_confirm_version", "reader_correct_announcement", "reader_load_published", "reader_assert_old", "reader_assert_new", "reader_quiescent"],
+      "evidence": [{"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}]
+    },
+    {
+      "id": "writer_thread",
+      "role": "worker",
+      "entry": "writer",
+      "events": ["writer_initialize", "writer_publish", "writer_advance_version", "writer_wait_quiescent", "writer_retire_old"],
+      "evidence": [{"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}]
+    }
+  ],
+  "events": [
+    {
+      "id": "create_reader", "thread": "observer_thread", "kind": "thread_create", "target_thread": "reader_thread",
+      "evidence": [{"kind": "thread_edge", "creator": "observer", "thread_entry": "reader", "via": "pthread_create"}]
+    },
+    {
+      "id": "create_writer", "thread": "observer_thread", "kind": "thread_create", "target_thread": "writer_thread",
+      "evidence": [{"kind": "thread_edge", "creator": "observer", "thread_entry": "writer", "via": "pthread_create"}]
+    },
+    {"id": "join_reader", "thread": "observer_thread", "kind": "thread_join", "target_thread": "reader_thread", "evidence": [{"kind": "source", "function": "observer", "file": "versioned_snapshot_synthetic.c", "line": 30}]},
+    {"id": "join_writer", "thread": "observer_thread", "kind": "thread_join", "target_thread": "writer_thread", "evidence": [{"kind": "source", "function": "observer", "file": "versioned_snapshot_synthetic.c", "line": 30}]},
+    {
+      "id": "assert_new_ready", "thread": "observer_thread", "kind": "assert",
+      "expression": {"op": "eq", "args": [{"object": "new_payload"}, {"const": 8}]},
+      "evidence": [{"kind": "scenario_property", "property_index": 2}]
+    },
+    {
+      "id": "assert_old_retired", "thread": "observer_thread", "kind": "assert",
+      "expression": {"op": "eq", "args": [{"object": "old_payload"}, {"const": 0}]},
+      "evidence": [{"kind": "scenario_property", "property_index": 3}]
+    },
+    {
+      "id": "reader_load_version", "thread": "reader_thread", "kind": "atomic_load", "object": "version", "bind": "observed_version", "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_version", "event_kind": "load", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "reader_announce", "thread": "reader_thread", "kind": "atomic_store", "object": "announcement", "expression": {"variable": "observed_version"}, "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_store_announcement", "event_kind": "store", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "reader_confirm_version", "thread": "reader_thread", "kind": "atomic_load", "object": "version", "bind": "confirmed_version", "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_version", "event_kind": "load", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "reader_correct_announcement", "thread": "reader_thread", "kind": "atomic_store", "object": "announcement", "expression": {"variable": "confirmed_version"}, "memory_order": "seq_cst",
+      "guard": {"op": "ne", "args": [{"variable": "observed_version"}, {"variable": "confirmed_version"}]},
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_store_announcement", "event_kind": "store", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10},
+        {"kind": "scenario_assumption", "assumption_index": 1}
+      ]
+    },
+    {
+      "id": "reader_load_published", "thread": "reader_thread", "kind": "atomic_load", "object": "published", "bind": "selected_value", "memory_order": "consume",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_published", "event_kind": "load", "operation": null, "memory_order": "consume"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "reader_assert_old", "thread": "reader_thread", "kind": "assert",
+      "guard": {"op": "eq", "args": [{"variable": "selected_value"}, {"const": "old_value"}]},
+      "expression": {"op": "eq", "args": [{"object": "old_payload"}, {"const": 8}]},
+      "evidence": [{"kind": "scenario_property", "property_index": 0}, {"kind": "scenario_assumption", "assumption_index": 0}]
+    },
+    {
+      "id": "reader_assert_new", "thread": "reader_thread", "kind": "assert",
+      "guard": {"op": "eq", "args": [{"variable": "selected_value"}, {"const": "new_value"}]},
+      "expression": {"op": "eq", "args": [{"object": "new_payload"}, {"const": 8}]},
+      "evidence": [{"kind": "scenario_property", "property_index": 1}, {"kind": "scenario_assumption", "assumption_index": 0}]
+    },
+    {
+      "id": "reader_quiescent", "thread": "reader_thread", "kind": "atomic_store", "object": "announcement", "value": -1, "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_store_announcement", "event_kind": "store", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "writer_initialize", "thread": "writer_thread", "kind": "plain_write", "object": "new_payload", "value": 8,
+      "evidence": [{"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}]
+    },
+    {
+      "id": "writer_publish", "thread": "writer_thread", "kind": "atomic_store", "object": "published", "value": "new_value", "memory_order": "release",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_store_published", "event_kind": "store", "operation": null, "memory_order": "release"},
+        {"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}
+      ]
+    },
+    {
+      "id": "writer_advance_version", "thread": "writer_thread", "kind": "atomic_rmw", "object": "version", "operation": "add", "value": 1, "bind": "retired_version", "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_add_version", "event_kind": "atomicrmw", "operation": "add", "memory_order": "seq_cst", "arguments": [{"index": 1, "bit_width": 32, "role": "operand", "value": 1}]},
+        {"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}
+      ]
+    },
+    {
+      "id": "writer_wait_quiescent", "thread": "writer_thread", "kind": "atomic_wait", "object": "announcement", "predicate": "ne", "expected": {"variable": "retired_version"}, "memory_order": "seq_cst",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_announcement", "event_kind": "load", "operation": null, "memory_order": "seq_cst"},
+        {"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}
+      ]
+    },
+    {
+      "id": "writer_retire_old", "thread": "writer_thread", "kind": "plain_write", "object": "old_payload", "value": 0,
+      "evidence": [{"kind": "source", "function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20}]
+    }
+  ],
+  "properties": [
+    {"id": "old_selection_is_ready", "description": "An old selection inside protection remains ready.", "assertion_event": "reader_assert_old", "evidence": [{"kind": "scenario_property", "property_index": 0}]},
+    {"id": "new_selection_is_ready", "description": "A new selection observes initialized payload.", "assertion_event": "reader_assert_new", "evidence": [{"kind": "scenario_property", "property_index": 1}]},
+    {"id": "new_payload_final_ready", "description": "The new payload is ready at completion.", "assertion_event": "assert_new_ready", "evidence": [{"kind": "scenario_property", "property_index": 2}]},
+    {"id": "old_payload_final_retired", "description": "The old payload is retired at completion.", "assertion_event": "assert_old_retired", "evidence": [{"kind": "scenario_property", "property_index": 3}]}
+  ],
+  "relations": [
+    {"kind": "publishes", "from": "writer_publish", "to": "reader_load_published", "objects": ["published", "new_payload"]}
+  ],
+  "assumptions": [
+    "The published selector has exactly two finite values.",
+    "The finite instance contains exactly one version advance, so one validation correction is sufficient."
+  ],
+  "abstractions": [
+    "Symbolic selector values replace concrete pointer identities.",
+    "The validation loop is soundly unrolled for the single version advance fixed by the scenario assumption."
+  ]
+}

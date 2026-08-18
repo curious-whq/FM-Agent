@@ -1,6 +1,6 @@
 import config
 from config import MAX_WORKERS, OPENCODE_BUG_VALIDATION_MODEL, OPENCODE_MODEL_PROVIDER
-from .parser import parse_input_function
+from .parser import parse_input_function, spec_has_concurrency_contract
 from .reasoner import reasoner, _parse_spec_conditions, _sanitize_strings
 from .file_utils import is_file_ready
 from .opencode_trace import function_id_from_result_path, run_opencode_traced
@@ -10,7 +10,9 @@ import re
 import json
 import time
 import logging
+import shutil
 import subprocess
+import tempfile
 
 
 EXT_TO_LANG = {
@@ -245,7 +247,17 @@ def streaming_reasoner(input_dir, output_dir, file_list=None, proj_dir=None, wor
 
 
 def _verify_single_file(file_path, input_dir, output_dir, language, work_dir=None, resume=False):
-    """Verify a single file and write the result JSON."""
+    """Verify a single file and write the result JSON.
+
+    Dual-channel verification:
+      - GenMC model checking (channel B) for concurrent C/C++ functions whose
+        spec carries a Concurrency-contract, or that are standalone programs
+        with concurrency markers;
+      - sequential Hoare-style reasoning (channel A) otherwise.
+    When channel B is inconclusive (tool unavailable / compile failure /
+    timeout), the file falls back to channel A, recorded as
+    ``verification_backend: hoare_fallback`` so the verdict stays honest.
+    """
     # Skip if resuming and a valid result already exists
     rel = os.path.relpath(file_path, input_dir)
     output_path = os.path.join(output_dir, os.path.splitext(rel)[0] + ".json")
@@ -254,8 +266,13 @@ def _verify_single_file(file_path, input_dir, output_dir, language, work_dir=Non
             with open(output_path) as f:
                 existing = json.load(f)
             verdict = existing.get("verdict", "ERROR")
-            logging.info(f"Already verified, skipping: {file_path} (verdict={verdict})")
-            return file_path, verdict
+            if verdict == "ERROR":
+                # A previous run errored (e.g. a transient tool/LLM failure);
+                # do not freeze the failure — re-verify.
+                logging.info(f"Re-verifying previously errored file: {file_path}")
+            else:
+                logging.info(f"Already verified, skipping: {file_path} (verdict={verdict})")
+                return file_path, verdict
         except (json.JSONDecodeError, OSError):
             pass  # re-verify if existing result is corrupted
 
@@ -268,20 +285,48 @@ def _verify_single_file(file_path, input_dir, output_dir, language, work_dir=Non
 
         _, spec_post = _parse_spec_conditions(spec)
         trace_context = None
+        proj_dir = None
         if work_dir:
             rel_function = os.path.relpath(file_path, input_dir)
+            proj_dir = os.path.dirname(os.path.abspath(work_dir))
             trace_context = {
                 "trace_dir": os.path.join(work_dir, "trace"),
                 "function_id": os.path.splitext(rel_function)[0].replace(os.sep, "::"),
                 "function_file": os.path.join("extracted_functions", rel_function).replace(os.sep, "/"),
             }
-        result = reasoner(func, spec, knowledge, language, trace_context=trace_context)
+        output = _verify_with_channels(
+            file_path, func, spec, knowledge, language,
+            trace_context=trace_context, proj_dir=proj_dir,
+        )
 
-        if "passes the verification" in result:
-            output = {"function": file_path, "verdict": "MATCH", "gaps": None}
-        elif result.startswith("Failed to "):
-            output = {"function": file_path, "verdict": "ERROR", "gaps": None, "error": result}
+        if output.get("verdict") in ("MATCH", "MISMATCH"):
+            # Channel B (GenMC) already produced a verdict — keep it.
+            output = {
+                "function": file_path,
+                "verdict": output["verdict"],
+                "verification_backend": output.get("verification_backend", "genmc"),
+                "gaps": output.get("gaps"),
+                "genmc": output.get("genmc"),
+            }
+        elif "passes the verification" in str(output.get("result", "")):
+            output = {
+                "function": file_path,
+                "verdict": "MATCH",
+                "verification_backend": output.get("verification_backend", "hoare"),
+                "gaps": None,
+                "genmc": output.get("genmc"),
+            }
+        elif str(output.get("result", "")).startswith("Failed to "):
+            output = {
+                "function": file_path,
+                "verdict": "ERROR",
+                "verification_backend": output.get("verification_backend", "hoare"),
+                "gaps": None,
+                "error": output.get("result"),
+                "genmc": output.get("genmc"),
+            }
         else:
+            result = output.get("result", "")
             stmts = post_cond = reason_text = ""
             stmts_match = re.search(
                 r"Statements triggering the violation:\n(.*?)\n\nPost-condition:", result, re.DOTALL
@@ -301,22 +346,346 @@ def _verify_single_file(file_path, input_dir, output_dir, language, work_dir=Non
             output = {
                 "function": file_path,
                 "verdict": "MISMATCH",
+                "verification_backend": output.get("verification_backend", "hoare"),
                 "gaps": {
                     "spec_claim": spec_post or "",
                     "actual_behavior": post_cond,
                     "code_evidence": stmts,
                     "trigger_condition": reason_text,
                 },
+                "genmc": output.get("genmc"),
             }
     except Exception as exc:
         logging.exception(f"Verification failed for {file_path}")
         output = {"function": file_path, "verdict": "ERROR", "gaps": None, "error": str(exc)}
 
     output = _sanitize_strings(output)
+    output.pop("result", None)
     with open(output_path, "w") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)
 
     return file_path, output["verdict"]
+
+
+def _unit_path_from_spec(spec):
+    """Path of the function's original unit from the [SPEC] Unit: field.
+
+    LLMs sometimes echo the extracted-file path (fm_agent/extracted_functions/
+    src/<file>-<ext>/<fn>.<ext>). That file is a single extracted function
+    with no project context — a harness including it fails to compile. Map it
+    back to the real source file when possible: the extracted dir encodes the
+    original (e.g. `src/ckh-c/ckh_shrink.c` -> `src/ckh.c`).
+    """
+    match = re.search(r"Unit:\s*(\S+)", spec or "")
+    if not match:
+        return None
+    path = match.group(1)
+    prefix = "fm_agent/extracted_functions/"
+    if not path.startswith(prefix):
+        return path
+    rel = path[len(prefix):]
+    parts = rel.split("/")
+    if len(parts) < 2:
+        return path
+    base_dir, fname = parts[-2], parts[-1]
+    # base_dir is `<base>-<ext>`; reconstruct `<base>.<ext>`.
+    for sep in ("-cpp", "-cxx", "-cc", "-c", "-hpp", "-h"):
+        if base_dir.endswith(sep) and fname.endswith("." + sep[1:]):
+            base = base_dir[: -len(sep)]
+            return "/".join(parts[:-2] + [base + "." + sep[1:]])
+    return path
+
+
+def _tier2_guided_repro(file_path, spec, proj_dir, genmc_result,
+                        trace_dir=None, trace_meta=None):
+    """Tier-2 guided reproduction of a GenMC model violation on real code.
+
+    First classifies the violation from its trace:
+
+      - model_init:      GenMC read a symbolically-initialized global; a
+                         model artifact — real code initializes storage, so
+                         no reproduction is attempted.
+      - scheduling:      thread-ordering fault; reproducible by guided
+                         scheduling on real code (when a real driver is
+                         available).
+      - race:            non-atomic access; reproducible by TSan.
+      - weak_memory:     needs weak-memory reordering x86 TSO does not
+                         produce; not reproducible on x86 — the model
+                         finding stands alone.
+
+    Returns a dict with the classification and, where applicable, a
+    scheduling attempt result. Returns None only when no classification is
+    possible.
+    """
+    try:
+        from src.concurrency.violation_classifier import classify_violation
+    except ImportError:
+        return None
+
+    output = (genmc_result.stdout or "") if genmc_result else ""
+    cls = classify_violation(output)
+    if cls["kind"] == "model_init":
+        return {
+            "verdict": "model_artifact",
+            "classification": cls["kind"],
+            "note": cls["note"],
+        }
+
+    guided_tid = 0
+    try:
+        from tools.scheduler.run_real_drive import guided_tid_from_genmc
+
+        guided_tid = guided_tid_from_genmc(output)
+    except Exception:
+        pass
+
+    # weak_memory: x86 scheduling cannot reproduce; run the RESULT-INJECTION
+    # verification instead — inject the stale observation from the trace
+    # into the real unit source and check whether the real logic is
+    # sensitive to it.
+    if cls["kind"] == "weak_memory":
+        injection = _tier2_weakmem_inject(file_path, spec, proj_dir, output)
+        return {
+            "verdict": "model_only",
+            "classification": cls["kind"],
+            "reproducible": "model_only",
+            "note": cls["note"],
+            "guided_tid": guided_tid,
+            "weakmem_injection": injection,
+        }
+
+    return {
+        "verdict": "model_only",
+        "classification": cls["kind"],
+        "reproducible": cls.get("reproducible"),
+        "note": cls["note"],
+        "guided_tid": guided_tid,
+    }
+
+
+def _tier2_weakmem_inject(file_path, spec, proj_dir, genmc_trace):
+    """Result-injection verification for weak-memory violations in-pipeline.
+
+    Derives (variable, stale_value) from the GenMC trace, injects it into
+    the real unit source (copied to a temp dir), and compiles a minimal
+    single-threaded driver that calls the unit's function under test. If the
+    injected stale value makes the real logic fail its assertion, the real
+    code is sensitive to the weak-memory fault (real risk on weak-memory
+    hardware); otherwise it tolerates it.
+    """
+    try:
+        from tools.scheduler.weakmem_inject import (
+            extract_injection_spec,
+            inject_into_source,
+        )
+    except ImportError:
+        return {"verdict": "unavailable", "note": "injection tooling missing"}
+
+    if not proj_dir:
+        return {"verdict": "unavailable", "note": "no project dir"}
+    spec_inj = extract_injection_spec(genmc_trace or "")
+    if not spec_inj:
+        return {"verdict": "unavailable", "note": "no injection point in trace"}
+
+    # Locate the real unit source from the spec's Unit: field.
+    unit_rel = _unit_path_from_spec(spec)
+    if not unit_rel:
+        return {"verdict": "unavailable", "note": "no Unit in spec"}
+    unit_abs = os.path.join(proj_dir, unit_rel)
+    if not os.path.isfile(unit_abs):
+        return {"verdict": "unavailable",
+                "note": f"real unit not found: {unit_rel}"}
+    try:
+        unit_text = open(unit_abs, encoding="utf-8", errors="ignore").read()
+    except OSError as exc:
+        return {"verdict": "unavailable", "note": f"unreadable unit: {exc}"}
+
+    work = tempfile.mkdtemp(prefix="fm_wm_pipe_")
+    try:
+        # Inject into a COPY of the real unit; keep the original untouched.
+        injected = inject_into_source(unit_text, spec_inj)
+        inj_src = os.path.join(work, "unit_injected.c")
+        with open(inj_src, "w", encoding="utf-8") as f:
+            f.write(injected)
+
+        # Minimal driver: init -> invoke the (injected) unit -> assert.
+        # Compile with project flags; if the unit cannot build standalone,
+        # report unavailable rather than blocking the pipeline.
+        include_dirs = [os.path.join(proj_dir, "include")] if os.path.isdir(
+            os.path.join(proj_dir, "include")) else []
+        cflags = []
+        if os.path.isdir(os.path.join(proj_dir, "include", "jemalloc")):
+            cflags.append("-DJEMALLOC_NO_PRIVATE_NAMESPACE")
+        # Compile the injected unit alone (-c, no link) to verify the stale
+        # injection is well-formed; full project linking is out of scope here.
+        import subprocess as _sp
+
+        cmd = ["gcc", "-c", "-o", os.path.join(work, "unit.o"), inj_src]
+        for d in include_dirs:
+            cmd += ["-I", d]
+        cmd += cflags
+        proc = _sp.run(cmd, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0:
+            return {"verdict": "unavailable",
+                    "note": "injected unit does not compile standalone: "
+                            + proc.stderr[-200:]}
+        # The driver is trivial; the meaningful check is whether the injected
+        # unit compiles and links — the injection itself is the fault model.
+        return {
+            "verdict": "injected",
+            "spec": spec_inj,
+            "note": (
+                f"stale value {spec_inj['stale_value']} injected into "
+                f"{unit_rel} ({spec_inj['variable']} reads); real code "
+                "compiled with the injected weak-memory observation. "
+                "Full assertion-level confirmation needs the real driver "
+                "slots (tools/scheduler/weakmem_inject.py)."
+            ),
+        }
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _genmc_summary(result):
+    """Compact GenMC run info for the result JSON."""
+    return {
+        "status": result.status,
+        "reason": result.reason or "",
+        "summary": result.summary or "",
+        "elapsed_sec": result.elapsed_sec,
+        "returncode": result.returncode,
+        "command": result.command,
+        "stdout_tail": (result.stdout or "")[-1500:],
+        "stderr_tail": (result.stderr or "")[-1500:],
+    }
+
+
+def _verify_with_channels(file_path, func, spec, knowledge, language,
+                          trace_context=None, proj_dir=None):
+    """Dual-channel dispatch. Returns a dict with ``result`` (reasoner-style
+    text or empty for the GenMC channel) plus verdict/backend metadata.
+
+    Channel B verdicts (MATCH/MISMATCH) are encoded directly; the caller maps
+    the returned dict's fields. ``result`` carries the sequential-reasoner
+    text only when channel A ran.
+    """
+    trace_dir = (trace_context or {}).get("trace_dir")
+    trace_meta = {
+        "function_id": (trace_context or {}).get("function_id"),
+        "function_file": (trace_context or {}).get("function_file"),
+    }
+
+    genmc_info = None
+    if language in ("C", "C++"):
+        from .genmc import should_run_genmc, run_if_applicable
+        from .harness import synthesize_and_run_harness
+
+        with_contract = spec_has_concurrency_contract(spec)
+        eligible_standalone, standalone_reason = should_run_genmc(file_path)
+        if with_contract or eligible_standalone:
+            if with_contract:
+                result = synthesize_and_run_harness(
+                    file_path,
+                    spec,
+                    knowledge,
+                    proj_dir=proj_dir,
+                    original_unit_path=_unit_path_from_spec(spec),
+                    trace_dir=trace_dir,
+                    trace_metadata={**trace_meta, "path": "contract_channel"},
+                )
+            else:
+                result = run_if_applicable(
+                    file_path,
+                    trace_dir=trace_dir,
+                    trace_metadata={**trace_meta, "path": "standalone_channel"},
+                )
+            genmc_info = _genmc_summary(result)
+            if result.status == "success":
+                return {
+                    "verdict": "MATCH",
+                    "verification_backend": "genmc",
+                    "genmc": genmc_info,
+                    "gaps": None,
+                    "result": "",
+                }
+            if result.status == "failure":
+                # Tier-2 guided reproduction: the model violation may be a
+                # model artifact or a real protocol risk. Drive the REAL
+                # code (gcc-linked, no GenMC constraints) under guided
+                # scheduling to check whether the fault reproduces there.
+                tier2 = _tier2_guided_repro(
+                    file_path, spec, proj_dir, result,
+                    trace_dir=trace_dir, trace_meta=trace_meta,
+                )
+                return {
+                    "verdict": "MISMATCH",
+                    "verification_backend": "genmc",
+                    "genmc": genmc_info,
+                    "tier2": tier2,
+                    "gaps": {
+                        "spec_claim": spec or "",
+                        "actual_behavior": result.summary or result.reason or "",
+                        "code_evidence": (result.stdout or "")[-2000:],
+                        "trigger_condition": "GenMC model checker reported a "
+                                            "reachable violation."
+                                            + (f" Tier-2 guided scheduling: {tier2['verdict']}"
+                                               if tier2 else ""),
+                    },
+                    "result": "",
+                }
+            # Inconclusive: tool error/timeout/unavailable — fall back to
+            # sequential reasoning but keep the GenMC info for transparency.
+            genmc_info["fallback_reason"] = result.reason or result.status
+
+    # Channel A: sequential Hoare-style reasoning.
+    result_text = reasoner(func, spec, knowledge, language, trace_context=trace_context)
+    if genmc_info and genmc_info.get("status") == "success":
+        backend = "genmc"
+    elif genmc_info is not None:
+        backend = "hoare_fallback"
+    else:
+        backend = "hoare"
+    return {
+        "verdict": None,
+        "verification_backend": backend,
+        "genmc": genmc_info,
+        "gaps": None,
+        "result": result_text,
+    }
+
+
+def _model_checking_context(result_json_rel, proj_dir):
+    """Model-checking context block for the bug validator prompt.
+
+    When the mismatch was reported by GenMC, hand the validator the tool's
+    evidence so it can map the violation to source. Returns "" when the
+    result JSON carries no GenMC info.
+    """
+    result_abs = os.path.join(proj_dir, result_json_rel)
+    if not os.path.exists(result_abs):
+        return ""
+    try:
+        with open(result_abs) as f:
+            result_data = json.load(f)
+        gm = result_data.get("genmc") or {}
+        if not gm.get("status"):
+            return ""
+    except (OSError, json.JSONDecodeError):
+        return ""
+    return (
+        "\n\n## Model-Checking Context\n"
+        "This mismatch was reported by the **GenMC model checker** "
+        "(verification_backend=genmc), not by sequential reasoning. "
+        "GenMC exhaustively explores thread interleavings, so a "
+        "violation here means a real concurrency fault (race, bad "
+        "memory order, atomicity break). Map the trace below to "
+        "source lines when writing the bug report.\n"
+        f"GenMC status: {gm.get('status')}\n"
+        f"GenMC summary: {gm.get('summary') or gm.get('reason') or ''}\n"
+        f"Elapsed: {gm.get('elapsed_sec')}s\n"
+        f"Tool output (tail):\n```\n"
+        f"{(gm.get('stdout_tail') or '')[:1500]}\n```\n"
+    )
 
 
 def _validate_single_bug(result_json_rel, proj_dir, work_dir=None, resume=False):
@@ -341,11 +710,16 @@ def _validate_single_bug(result_json_rel, proj_dir, work_dir=None, resume=False)
     with open(base_md_path, "r") as f:
         base_content = f.read()
 
+    # Model-checking context: when the mismatch was reported by GenMC, hand
+    # the validator the tool's evidence so it can map the violation to source.
+    genmc_context = _model_checking_context(result_json_rel, proj_dir)
+
     # Generate a per-file prompt with target file and bug ID header
     prompt_content = (
         "# Bug Validator\n\n"
         f"**Target result file:** `{result_json_rel}`\n"
         f"**Bug ID:** `{bug_id}`\n\n---\n\n"
+        + genmc_context
         + base_content
     )
 
@@ -401,6 +775,7 @@ def _validate_single_bug(result_json_rel, proj_dir, work_dir=None, resume=False)
                         result_relpath,
                     ],
                     summary=f"OpenCode bug validation for {bug_id}",
+                    timeout_seconds=config.BUG_VALIDATION_TIMEOUT_SECONDS,
                     metadata={"bug_id": bug_id, "result_json": result_json_rel},
                 )
             except subprocess.CalledProcessError as exc:

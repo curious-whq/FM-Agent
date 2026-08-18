@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "name": "jemalloc_mpsc_queue_bounded",
+  "description": "Bounded multi-producer competition and concurrent batch consumption using jemalloc's real mpsc_queue macros.",
+  "symbol_prefixes": [],
+  "atomic_order_values": {
+    "0": "relaxed",
+    "1": "acquire",
+    "2": "release",
+    "3": "acq_rel",
+    "4": "seq_cst"
+  },
+  "thread_entries": ["producer", "consumer"],
+  "focus_functions": [
+    "producer",
+    "consumer",
+    "bounded_queue_push",
+    "bounded_queue_push_batch",
+    "bounded_queue_pop_batch"
+  ],
+  "focus_files": [
+    "fm_agent/concurrency/harnesses/mpsc_queue_bounded.source.c",
+    "include/jemalloc/internal/mpsc_queue.h"
+  ],
+  "infrastructure_files": [
+    "include/jemalloc/internal/atomic.h",
+    "include/jemalloc/internal/atomic_gcc_atomic.h",
+    "include/jemalloc/internal/ql.h"
+  ],
+  "keywords": ["mpsc", "queue", "producer", "consumer", "tail"],
+  "top_k": 30,
+  "max_per_function_pair": 5,
+  "atomic_roots": [
+    "producer",
+    "consumer",
+    "main",
+    "bounded_queue_new",
+    "bounded_queue_push",
+    "bounded_queue_push_batch",
+    "bounded_queue_pop_batch"
+  ],
+  "control_roots": ["bounded_queue_push_batch", "bounded_queue_pop_batch"],
+  "properties": [
+    "Every published node is consumed exactly once.",
+    "Nodes from each producer are consumed in producer program order.",
+    "The release CAS publication synchronizes with an acquire batch exchange that observes it.",
+    "The queue is empty after all producers finish and the final drain completes."
+  ],
+  "source_seeds": [
+    {
+      "function": "test_multiple_threads",
+      "file": "test/unit/mpsc_queue.c",
+      "line": 246,
+      "role": "original unbounded stress-test origin"
+    },
+    {
+      "function": "atomic_load_p",
+      "file": "include/jemalloc/internal/mpsc_queue.h",
+      "line": 68,
+      "role": "relaxed tail observation before publication"
+    },
+    {
+      "function": "atomic_compare_exchange_weak_p",
+      "file": "include/jemalloc/internal/mpsc_queue.h",
+      "line": 80,
+      "role": "weak release CAS publication"
+    },
+    {
+      "function": "atomic_load_p",
+      "file": "include/jemalloc/internal/mpsc_queue.h",
+      "line": 94,
+      "role": "relaxed empty fast-path observation"
+    },
+    {
+      "function": "atomic_exchange_p",
+      "file": "include/jemalloc/internal/mpsc_queue.h",
+      "line": 102,
+      "role": "acquire exchange and batch detachment"
+    },
+    {
+      "function": "producer",
+      "file": "fm_agent/concurrency/harnesses/mpsc_queue_bounded.source.c",
+      "line": 112,
+      "role": "bounded producer thread entry"
+    },
+    {
+      "function": "consumer",
+      "file": "fm_agent/concurrency/harnesses/mpsc_queue_bounded.source.c",
+      "line": 121,
+      "role": "bounded consumer thread entry"
+    },
+    {
+      "function": "main",
+      "file": "fm_agent/concurrency/harnesses/mpsc_queue_bounded.source.c",
+      "line": 162,
+      "role": "loss, duplication, and per-producer FIFO checks"
+    }
+  ],
+  "assumptions": [
+    "The finite instance has two producers and two nodes per producer.",
+    "There is exactly one consumer, as required by the implementation contract.",
+    "Node payloads and links are initialized before pthread creation.",
+    "Bounded verification establishes the listed property instance, not the million-element stress test or arbitrary-size correctness."
+  ]
+}

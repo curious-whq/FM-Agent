@@ -1,0 +1,7 @@
+{
+  "shared_state": "static bool observed = false;",
+  "thread_functions": "static void *producer_t(void *arg) {\n    (void)arg;\n    flag_publish();\n    return NULL;\n}\nstatic void *consumer_t(void *arg) {\n    (void)arg;\n    observed = flag_observe();\n    return NULL;\n}",
+  "init": "flag_init();",
+  "assertions": "assert(observed);",
+  "thread_entries": ["producer_t", "consumer_t"]
+}

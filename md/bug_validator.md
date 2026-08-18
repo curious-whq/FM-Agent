@@ -36,6 +36,34 @@ Read the JSON file specified in the prompt header. Extract:
 
 Open the source file identified by the `"function"` field. Read enough of the file to understand the control-flow around the lines cited in `"code_evidence"`.
 
+### 2a1. C/C++ library projects: probe feasibility gate (mandatory)
+
+If the project is a **C/C++ library** (no standalone `main`, sources under `src/`, headers under `include/`):
+
+1. Check whether a build artifact exists that a probe can link against:
+   `lib/`, `*.so`, `*.a`, `build/`, `build-release/` with a library file, or a
+   `Makefile` with a working `make lib`/`make all` target that completes
+   **within 60 seconds**.
+2. **If NO linkable artifact exists and no fast build target works: DO NOT
+   attempt to compile anything.** A `gcc probe.c -I include ...` probe will
+   fail on missing symbols or drag in the whole build. Instead go directly to
+   the **static-evidence classification** in 2e, with zero attempts spent on
+   compilation:
+   - `confirmation_status: "not_confirmed"` when the mismatch evidence is
+     plausible but cannot be executed;
+   - `confirmation_status: "confirmed"` ONLY when the result JSON carries a
+     `genmc` block whose status is `failure` (a model checker has already
+     exhaustively reproduced the fault — no probe needed);
+   - otherwise `"error"`.
+   Record `"attempts": 0` and a `trigger_summary` explaining that no linkable
+   artifact exists.
+3. If a linkable artifact exists, proceed with 2b–2e as usual, but limit
+   probe compilation to at most 2 attempts and NEVER loop on compiler errors
+   — a second failure classifies as `error` and stops.
+
+> This gate prevents the agent from burning the whole budget (or timing out)
+> trying to compile probe scripts against a library that cannot be linked.
+
 ### 2b. Design a Minimal Test Case
 
 Using `"trigger_condition"` and `"code_evidence"` as your primary guide, and `"spec_claim"` vs `"actual_behavior"` as your oracle, construct a **minimal script** (in the project's primary language) that:
@@ -139,13 +167,15 @@ Capture both stdout and the exit code.
 
 ### 2e. Classify the Result and Retry if Needed
 
-Based on the output:
+Based on the output (or, for the 2a1 static-evidence path, on the evidence):
 
-| stdout contains | Classification |
+| Case | Classification |
 |---|---|
-| `CONFIRMED` | **confirmed** — stop retrying; the bug is reproduced |
-| `NOT CONFIRMED` | **not_confirmed** — see retry rules below |
+| stdout contains `CONFIRMED` | **confirmed** — stop retrying; the bug is reproduced |
+| Result JSON has `genmc.status == "failure"` (2a1 path) | **confirmed** — a model checker reproduced the fault |
+| stdout contains `NOT CONFIRMED` | **not_confirmed** — see retry rules below |
 | `ERROR` or non-zero exit | **error** — see retry rules below |
+| 2a1 static path, no linkable artifact | **not_confirmed** or **error** per 2a1 step 2 — do NOT retry |
 
 **Retry rules:**
 

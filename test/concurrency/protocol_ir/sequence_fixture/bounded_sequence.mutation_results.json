@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "harness": "test/concurrency/protocol_ir/sequence_fixture/bounded_sequence.generated.c",
+  "mutation_config": "test/concurrency/protocol_ir/sequence_fixture/bounded_sequence.mutations.json",
+  "memory_model": "rc11",
+  "expected": {
+    "baseline": "success",
+    "mutants": "failure"
+  },
+  "baseline": {
+    "status": "success",
+    "returncode": 0,
+    "summary": "GenMC completed without reporting a violation.",
+    "diagnostic": null,
+    "complete_executions": 20
+  },
+  "mutants": [
+    {
+      "name": "duplicate_observer_value",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Safety violation!",
+        "complete_executions": null
+      }
+    },
+    {
+      "name": "omit_producer_second",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Safety violation!",
+        "complete_executions": null
+      }
+    },
+    {
+      "name": "omit_drain_reversal",
+      "result": {
+        "status": "failure",
+        "returncode": 42,
+        "summary": "GenMC reported a reachable violation.",
+        "diagnostic": "Error: Safety violation!",
+        "complete_executions": null
+      }
+    }
+  ],
+  "ok": true,
+  "failures": []
+}

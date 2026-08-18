@@ -1,0 +1,22 @@
+{
+  "mutants": [
+    {
+      "name": "skip_cas_guard",
+      "desc": "unconditional decrement: both racing cleanups remove membership (count underflows)",
+      "old": "bool expected = false;\n\tif (atomic_compare_exchange_strong_explicit(&unregistered, &expected, true,\n\t    memory_order_acq_rel, memory_order_acquire)) {",
+      "new": "bool expected = false;\n\t(void)expected;\n\tif (true) {"
+    },
+    {
+      "name": "decrement_twice",
+      "desc": "winning cleanup removes two memberships instead of one",
+      "old": "\t\tatomic_fetch_sub_explicit(&membership_count, 1, memory_order_relaxed);",
+      "new": "\t\tatomic_fetch_sub_explicit(&membership_count, 2, memory_order_relaxed);"
+    },
+    {
+      "name": "pre_decrement",
+      "desc": "decrement performed before the CAS is won: losers decrement too",
+      "old": "\tif (atomic_compare_exchange_strong_explicit(&unregistered, &expected, true,\n\t    memory_order_acq_rel, memory_order_acquire)) {\n\t\tatomic_fetch_sub_explicit(&membership_count, 1, memory_order_relaxed);",
+      "new": "\tatomic_fetch_sub_explicit(&membership_count, 1, memory_order_relaxed);\n\tif (atomic_compare_exchange_strong_explicit(&unregistered, &expected, true,\n\t    memory_order_acq_rel, memory_order_acquire)) {"
+    }
+  ]
+}

@@ -74,6 +74,16 @@ Use the comment syntax native to the source language (e.g., `//` for C/C++/Java/
 <C>
 <C> Post-condition:
 <C>   - ...
+<C>
+<C> Concurrency-contract:        (required ONLY for concurrent functions; omit otherwise)
+<C>   Shared-state:
+<C>     - <object>: <type>; accessed by <which functions/threads>; <read|write|atomic...>
+<C>   Thread-roles:
+<C>     - <role>: <which functions run in this role>; <what it does>
+<C>   Atomicity-invariant:
+<C>     - <assertable invariant that must hold under any interleaving>
+<C>   Synchronization:
+<C>     - <required sync: mutex/lock name, atomic ops with memory orders, publication rules>
 <C> [SPEC]
 
 <C> [INFO]
@@ -90,6 +100,19 @@ Use the comment syntax native to the source language (e.g., `//` for C/C++/Java/
 ```
 
 If a function has no callees relevant to the spec, write `<C> (no callees)` between the `<C> [INFO]` markers.
+
+### Concurrency-contract rules (concurrent functions only)
+
+A function is **concurrent** when it reads or writes state that other threads can also access — through a thread entry's call graph, a shared global, or shared heap state — or when it is itself a thread entry. If the project provides concurrency evidence (`fm_agent/mhp_evidence.json`, `fm_agent/concurrency_units.json`), use it to determine which functions and objects are shared; otherwise determine it from the source.
+
+The Concurrency-contract MUST be **falsifiable and assertable**, not prose:
+
+- `Shared-state` — name the exact objects (globals, struct members) the function touches that other threads also touch, who else accesses them, and how (read / write / atomic load / atomic RMW / CAS). Omit objects that are thread-local or function-local.
+- `Thread-roles` — name the roles (e.g. `background_worker`, `application_api`, `producer`, `consumer`) and which functions run in each. This is the interleaving surface the contract must hold across.
+- `Atomicity-invariant` — an invariant that can be written as `assert(...)` after any interleaving of the listed roles. Prefer numeric/structural invariants over prose (e.g. "after n enqueues and m dequeues, queue length = n − m"). This is what a model checker will actually test.
+- `Synchronization` — the required ordering: which mutex must be held for which object, which memory orders are required on which atomics, and any publication/acquire-release rule the function relies on. If the function protects shared access with a lock, say which lock.
+
+Do NOT put synchronization details inside Pre/Post-condition — those describe caller-visible sequential behavior; the contract describes the concurrent environment.
 
 Adapt the signature notation to the conventions of the source language:
 - For languages without explicit return types (e.g., Python, Ruby, JavaScript), omit `-> <ReturnType>` or use it informally to document the expected return.

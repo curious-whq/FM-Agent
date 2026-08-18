@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "name": "userspace_rcu_assign",
+  "description": "One-reader/one-writer publication and grace-period reclamation slice rooted in the real userspace-rcu memb benchmark.",
+  "symbol_prefixes": [],
+  "atomic_order_values": {
+    "0": "relaxed",
+    "1": "consume",
+    "2": "acquire",
+    "3": "release",
+    "4": "acq_rel",
+    "5": "seq_cst",
+    "6": "seq_cst_fence"
+  },
+  "atomic_order_decoder_functions": ["cmm_to_c11"],
+  "thread_entries": ["thr_reader", "thr_writer"],
+  "focus_functions": [
+    "thr_reader",
+    "thr_writer",
+    "urcu_memb_synchronize_rcu",
+    "_urcu_memb_read_lock",
+    "_urcu_memb_read_lock_update",
+    "_urcu_memb_read_unlock",
+    "_urcu_memb_read_unlock_update_and_wakeup",
+    "wait_for_readers"
+  ],
+  "focus_files": [
+    "tests/benchmark/test_urcu_assign.c",
+    "include/urcu/static/pointer.h",
+    "include/urcu/static/urcu-memb.h",
+    "src/urcu.c"
+  ],
+  "infrastructure_files": [
+    "include/urcu/uatomic.h",
+    "include/urcu/system.h",
+    "include/urcu/compiler.h",
+    "src/compat_futex.c",
+    "src/urcu-defer-impl.h",
+    "src/urcu-call-rcu-impl.h"
+  ],
+  "keywords": ["test_rcu_pointer", "reader", "writer", "synchronize", "registry", "ctr"],
+  "top_k": 30,
+  "max_per_function_pair": 5,
+  "atomic_roots": [
+    "thr_reader",
+    "thr_writer",
+    "urcu_memb_synchronize_rcu",
+    "_urcu_memb_read_lock",
+    "_urcu_memb_read_unlock"
+  ],
+  "control_roots": [
+    "thr_reader",
+    "thr_writer",
+    "urcu_memb_synchronize_rcu",
+    "_urcu_memb_read_lock_update",
+    "_urcu_memb_read_unlock_update_and_wakeup"
+  ],
+  "properties": [
+    "A non-null pointer returned by rcu_dereference exposes the initialized payload value 8 while the reader is in its critical section.",
+    "The writer initializes the new payload before publishing its pointer.",
+    "The writer poisons or reclaims the old object only after synchronize_rcu returns.",
+    "A reader critical section that can still reference the old object completes before the corresponding grace period returns."
+  ],
+  "source_seeds": [
+    {
+      "function": "main",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 350,
+      "role": "reader thread creation"
+    },
+    {
+      "function": "main",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 356,
+      "role": "writer thread creation"
+    },
+    {
+      "function": "thr_reader",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 178,
+      "role": "reader critical-section entry"
+    },
+    {
+      "function": "thr_reader",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 179,
+      "role": "published-pointer dereference"
+    },
+    {
+      "function": "thr_reader",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 182,
+      "role": "payload safety assertion"
+    },
+    {
+      "function": "thr_reader",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 185,
+      "role": "reader critical-section exit"
+    },
+    {
+      "function": "thr_writer",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 216,
+      "role": "payload initialization before publication"
+    },
+    {
+      "function": "thr_writer",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 218,
+      "role": "release publication of the new pointer"
+    },
+    {
+      "function": "thr_writer",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 221,
+      "role": "grace-period wait before reclamation"
+    },
+    {
+      "function": "thr_writer",
+      "file": "tests/benchmark/test_urcu_assign.c",
+      "line": 223,
+      "role": "old-object poison after the grace period"
+    },
+    {
+      "function": "_rcu_dereference",
+      "file": "include/urcu/static/pointer.h",
+      "line": 92,
+      "role": "consume-order pointer load"
+    },
+    {
+      "function": "_rcu_set_pointer",
+      "file": "include/urcu/static/pointer.h",
+      "line": 236,
+      "role": "release-or-relaxed pointer store"
+    },
+    {
+      "function": "_urcu_memb_read_lock_update",
+      "file": "include/urcu/static/urcu-memb.h",
+      "line": 91,
+      "role": "reader-active counter publication"
+    },
+    {
+      "function": "_urcu_memb_read_unlock_update_and_wakeup",
+      "file": "include/urcu/static/urcu-memb.h",
+      "line": 135,
+      "role": "reader-quiescent counter publication"
+    },
+    {
+      "function": "synchronize_rcu",
+      "file": "src/urcu.c",
+      "line": 337,
+      "role": "real grace-period implementation entry"
+    },
+    {
+      "function": "synchronize_rcu",
+      "file": "src/urcu.c",
+      "line": 391,
+      "role": "first reader-quiescence wait"
+    },
+    {
+      "function": "synchronize_rcu",
+      "file": "src/urcu.c",
+      "line": 434,
+      "role": "second reader-quiescence wait"
+    }
+  ],
+  "assumptions": [
+    "The first bounded instance has one registered reader, one writer, and one pointer replacement.",
+    "The model must preserve publication, reader critical-section tracking, grace-period completion, and post-grace-period reclamation as distinct events.",
+    "Consume ordering is preserved in extracted evidence and is not silently relabeled acquire.",
+    "OS scheduling, futex wakeup mechanics, affinity, tracing, and benchmark duration control are environment concerns rather than the safety property itself.",
+    "A bounded result establishes only the stated finite instance and does not prove arbitrary-reader userspace-RCU correctness."
+  ]
+}

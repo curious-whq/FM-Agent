@@ -1,0 +1,28 @@
+{
+  "mutants": [
+    {
+      "name": "relaxed_publication",
+      "desc": "migrate_done stored relaxed: observer may see completion before the count updates are visible",
+      "old": "\tatomic_store_explicit(&migrate_done, true, memory_order_release);",
+      "new": "\tatomic_store_explicit(&migrate_done, true, memory_order_relaxed);"
+    },
+    {
+      "name": "skip_old_decrement",
+      "desc": "arena_nthreads_dec removed: old arena membership is never released",
+      "old": "\tarena_nthreads_dec();\n",
+      "new": ""
+    },
+    {
+      "name": "skip_new_increment",
+      "desc": "arena_nthreads_inc removed: new arena membership is never registered",
+      "old": "\tarena_nthreads_inc();\n",
+      "new": ""
+    },
+    {
+      "name": "publish_before_transfer",
+      "desc": "completion published before the accounting transfer: observers can validate stale state",
+      "old": "\tarena_nthreads_dec();\n\tarena_nthreads_inc();\n\ttsd_arena = ARENA_NEW;\n\tatomic_store_explicit(&migrate_done, true, memory_order_release);",
+      "new": "\tatomic_store_explicit(&migrate_done, true, memory_order_release);\n\tarena_nthreads_dec();\n\tarena_nthreads_inc();\n\ttsd_arena = ARENA_NEW;"
+    }
+  ]
+}

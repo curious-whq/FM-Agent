@@ -224,6 +224,11 @@ class State:
         self.verification_mismatch = 0
         self.verification_error = 0
 
+        # Verification backends (scanned from logic_verification_results/)
+        self.verification_backends = defaultdict(lambda: defaultdict(int))
+        # GenMC model-checking runs (tool_call events, stage=model_checking)
+        self.genmc_runs = defaultdict(int)
+
         # Bug validation
         self.bugs_confirmed = 0
         self.bugs_not_confirmed = 0
@@ -317,6 +322,10 @@ class State:
         elif et == "opencode_call":
             summary = ev.get("summary") or "opencode_call"
             self._push_recent(end or start, stage, status, summary)
+
+        elif et == "tool_call" and stage == "model_checking":
+            # GenMC model-checker runs (src/genmc.py trace events).
+            self.genmc_runs[status] += 1
 
     def _push_recent(self, ts, stage, status, summary):
         when = ts.strftime("%H:%M:%S") if ts else ""
@@ -491,6 +500,28 @@ class State:
         bv = self.stage_counts.get("bug_validation", {})
         bv_done = sum(bv.values())
         self.bugs_pending = max(0, bv_done - (self.bugs_confirmed + self.bugs_not_confirmed))
+
+    # ---------- logic_verification_results/*.json ----------
+    def scan_verification(self):
+        """Per-backend verification verdicts from the result JSONs.
+
+        backends: genmc (model checking), hoare (sequential reasoning),
+        hoare_fallback (GenMC inconclusive, fell back to Hoare)."""
+        results_dir = self.workdir / "logic_verification_results"
+        self.verification_backends = defaultdict(lambda: defaultdict(int))
+        if not results_dir.exists():
+            return
+        for path in results_dir.rglob("*.json"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+            except Exception:
+                continue
+            verdict = d.get("verdict", "?")
+            backend = d.get("verification_backend")
+            if not backend:
+                backend = "genmc" if d.get("genmc") else "hoare"
+            self.verification_backends[backend][verdict] += 1
 
     # ---------- derived ----------
     def cache_hit_rate(self):
@@ -685,6 +716,24 @@ def render_bugs(state):
         f"[dim]… pending[/]         {state.bugs_pending}\n"
         f"[bold]total[/]             [bold]{total}[/]"
     )
+    # Verification backends (logic_verification_results/), one compact line each.
+    parts = []
+    for backend in ("genmc", "hoare", "hoare_fallback"):
+        counts = state.verification_backends.get(backend)
+        if counts:
+            parts.append(
+                f"[bold]{backend}[/] " + ", ".join(
+                    f"{v}={n}" for v, n in sorted(counts.items())
+                )
+            )
+    if state.genmc_runs:
+        parts.append(
+            "[dim]genmc-runs[/] " + ", ".join(
+                f"{s}={n}" for s, n in sorted(state.genmc_runs.items())
+            )
+        )
+    if parts:
+        text.append("\n" + "\n".join(parts))
     return Panel(Align.center(text, vertical="middle"),
                  title="Bug Validation", border_style="yellow")
 
@@ -712,9 +761,10 @@ def build_layout(state):
     # and Panel adds 2 more border lines, so a Table-in-Panel = N + 6 lines.
     # A Text-in-Panel = N_lines + 2. Small panels (cache, bugs) are Align-centered
     # so the spare height goes evenly above/below instead of bunching at the top.
-    stages_h = len(STAGES) + 6                 # 5 + 6 = 11
+    # One extra line each for cache/bugs panel contents (backend summaries);
+    # the top row must fit the tallest child (stages table = N + 6).
+    stages_h = len(STAGES) + 8                 # 5 + 8 = 13
     tokens_h = 3 + 6                           # 3 rows ("verification", "opencode", "TOTAL") + 6 = 9
-
     layout = Layout()
     layout.split_column(
         Layout(render_header(state), name="header", size=3),
@@ -758,6 +808,7 @@ def main():
                 state.tail_events()
                 state.tail_opencode()
                 state.scan_bugs()
+                state.scan_verification()
                 live.update(build_layout(state))
                 time.sleep(args.refresh)
         except KeyboardInterrupt:

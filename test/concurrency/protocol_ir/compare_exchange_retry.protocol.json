@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "id": "compare_exchange_retry",
+  "description": "Two contenders update a shared slot through evidence-backed weak compare-exchange retry loops.",
+  "evidence_inputs": {
+    "concurrency_slice": "concurrency_slice.json",
+    "atomic_events": "atomic_events.json"
+  },
+  "objects": [
+    {
+      "id": "slot",
+      "storage": "shared",
+      "data_type": "int",
+      "atomic": true,
+      "initial": "empty",
+      "values": ["empty", "observer_value", "producer_value"]
+    }
+  ],
+  "threads": [
+    {
+      "id": "observer_thread",
+      "role": "observer",
+      "entry": "observer",
+      "events": ["create_producer", "observer_exchange", "join_producer", "read_slot", "assert_slot"],
+      "evidence": [{"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}]
+    },
+    {
+      "id": "producer_thread",
+      "role": "worker",
+      "entry": "producer",
+      "events": ["producer_exchange"],
+      "evidence": [{"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}]
+    }
+  ],
+  "events": [
+    {
+      "id": "create_producer",
+      "thread": "observer_thread",
+      "kind": "thread_create",
+      "target_thread": "producer_thread",
+      "evidence": [{"kind": "thread_edge", "creator": "spawn", "thread_entry": "producer", "via": "pthread_create"}]
+    },
+    {
+      "id": "observer_exchange",
+      "thread": "observer_thread",
+      "kind": "atomic_compare_exchange",
+      "object": "slot",
+      "expected": {"const": "empty"},
+      "desired": "observer_value",
+      "success_memory_order": "release",
+      "failure_memory_order": "relaxed",
+      "weak": true,
+      "retry": true,
+      "evidence": [
+        {
+          "kind": "atomic_event",
+          "function": "atomic_compare_exchange_slot",
+          "event_kind": "cmpxchg",
+          "operation": null,
+          "success_memory_order": "release",
+          "failure_memory_order": "relaxed",
+          "arguments": [
+            {"index": 3, "bit_width": 32, "role": "success_order", "value": 2},
+            {"index": 4, "bit_width": 32, "role": "failure_order", "value": 0}
+          ]
+        },
+        {"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "join_producer",
+      "thread": "observer_thread",
+      "kind": "thread_join",
+      "target_thread": "producer_thread",
+      "evidence": [{"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}]
+    },
+    {
+      "id": "read_slot",
+      "thread": "observer_thread",
+      "kind": "atomic_load",
+      "object": "slot",
+      "memory_order": "acquire",
+      "bind": "observed_slot",
+      "evidence": [
+        {"kind": "atomic_event", "function": "atomic_load_flag", "event_kind": "load", "operation": null, "memory_order": "acquire"},
+        {"kind": "source", "function": "observer", "file": "synthetic.c", "line": 10}
+      ]
+    },
+    {
+      "id": "assert_slot",
+      "thread": "observer_thread",
+      "kind": "assert",
+      "expression": {
+        "op": "or",
+        "args": [
+          {"op": "eq", "args": [{"variable": "observed_slot"}, {"const": "observer_value"}]},
+          {"op": "eq", "args": [{"variable": "observed_slot"}, {"const": "producer_value"}]}
+        ]
+      },
+      "evidence": [{"kind": "scenario_property", "property_index": 1}]
+    },
+    {
+      "id": "producer_exchange",
+      "thread": "producer_thread",
+      "kind": "atomic_compare_exchange",
+      "object": "slot",
+      "expected": {"const": "empty"},
+      "desired": "producer_value",
+      "success_memory_order": "release",
+      "failure_memory_order": "relaxed",
+      "weak": true,
+      "retry": true,
+      "evidence": [
+        {
+          "kind": "atomic_event",
+          "function": "atomic_compare_exchange_slot",
+          "event_kind": "cmpxchg",
+          "operation": null,
+          "success_memory_order": "release",
+          "failure_memory_order": "relaxed",
+          "arguments": [
+            {"index": 3, "bit_width": 32, "role": "success_order", "value": 2},
+            {"index": 4, "bit_width": 32, "role": "failure_order", "value": 0}
+          ]
+        },
+        {"kind": "source", "function": "producer", "file": "synthetic.c", "line": 20}
+      ]
+    }
+  ],
+  "properties": [
+    {
+      "id": "slot_contains_contender",
+      "description": "A completed pair of retry loops leaves a contender value in the slot.",
+      "assertion_event": "assert_slot",
+      "evidence": [{"kind": "scenario_property", "property_index": 1}]
+    }
+  ],
+  "assumptions": ["The finite fixture contains exactly two contenders."],
+  "abstractions": ["The slot abstracts a finite CAS-controlled publication location."]
+}

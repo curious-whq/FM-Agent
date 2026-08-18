@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "protocol": "test/concurrency/protocol_ir/compare_exchange_retry.protocol.json",
+  "protocol_sha256": "ccfc149d3c5f3ca58f07bcc7a64718b573d4af7050ecee2184f4956fee101b24",
+  "harness_sha256": "29151beaf02051db2a62a44aeccddc2b8ceedfbc18b6129f1c3c71b5c19e4118",
+  "event_count": 6,
+  "events": [
+    {
+      "event": "producer_exchange",
+      "kind": "atomic_compare_exchange",
+      "thread": "producer_thread",
+      "line": 23
+    },
+    {
+      "event": "create_producer",
+      "kind": "thread_create",
+      "thread": "observer_thread",
+      "line": 35
+    },
+    {
+      "event": "observer_exchange",
+      "kind": "atomic_compare_exchange",
+      "thread": "observer_thread",
+      "line": 38
+    },
+    {
+      "event": "join_producer",
+      "kind": "thread_join",
+      "thread": "observer_thread",
+      "line": 43
+    },
+    {
+      "event": "read_slot",
+      "kind": "atomic_load",
+      "thread": "observer_thread",
+      "line": 46
+    },
+    {
+      "event": "assert_slot",
+      "kind": "assert",
+      "thread": "observer_thread",
+      "line": 49
+    }
+  ]
+}

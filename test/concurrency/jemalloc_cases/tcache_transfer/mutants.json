@@ -1,0 +1,23 @@
+{
+  "mutants": [
+    {
+      "name": "relaxed_publish",
+      "desc": "fill count published relaxed: consumer may acquire a full count over stale slot contents",
+      "old": "\tatomic_store_explicit(&tcache_fill, TCACHE_CAP, memory_order_release);",
+      "new": "\tatomic_store_explicit(&tcache_fill, TCACHE_CAP, memory_order_relaxed);"
+    },
+    {
+      "name": "relaxed_consume",
+      "desc": "all consume-path loads relaxed (gate + drain): consumer can see a full count over stale slot contents",
+      "old": "atomic_load_explicit(&tcache_fill, memory_order_acquire)",
+      "new": "atomic_load_explicit(&tcache_fill, memory_order_relaxed)",
+      "all": true
+    },
+    {
+      "name": "lost_slot",
+      "desc": "producer fills only three slots but publishes a count of four",
+      "old": "\tfor (int i = 0; i < TCACHE_CAP; i++) {\n\t\ttcache_slots[i] = i + 1;\n\t}",
+      "new": "\tfor (int i = 0; i < TCACHE_CAP - 1; i++) {\n\t\ttcache_slots[i] = i + 1;\n\t}"
+    }
+  ]
+}

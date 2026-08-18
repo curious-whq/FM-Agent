@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "properties": [
+    "A protected observation of the old value sees its ready payload.",
+    "A protected observation of the new value sees its ready payload.",
+    "The new payload is initialized after both workers finish.",
+    "The retired payload is poisoned only after the protected observer is quiescent."
+  ],
+  "assumptions": [
+    "The published selector has exactly two finite values.",
+    "The finite instance contains exactly one version advance, so one validation correction is sufficient."
+  ],
+  "protocol_seeds": [
+    {"function": "reader", "file": "versioned_snapshot_synthetic.c", "line": 10, "role": "protected observer"},
+    {"function": "writer", "file": "versioned_snapshot_synthetic.c", "line": 20, "role": "publisher and retiree"},
+    {"function": "observer", "file": "versioned_snapshot_synthetic.c", "line": 30, "role": "bounded environment"}
+  ],
+  "selection": {
+    "thread_edges": [
+      {"creator": "observer", "thread_entry": "reader", "via": "pthread_create"},
+      {"creator": "observer", "thread_entry": "writer", "via": "pthread_create"}
+    ]
+  }
+}

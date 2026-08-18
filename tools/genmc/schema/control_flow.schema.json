@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent LLVM Control Predicates",
+  "type": "object",
+  "required": ["schema_version", "bitcode", "scenario", "control_roots", "summary", "predicates", "limitations"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "bitcode": {"type": "string"},
+    "scenario": {"type": ["string", "null"]},
+    "control_roots": {"type": "array", "items": {"type": "string"}},
+    "summary": {
+      "type": "object",
+      "required": ["predicate_count"],
+      "properties": {"predicate_count": {"type": "integer", "minimum": 0}}
+    },
+    "predicates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["function", "canonical_function", "comparison", "branch", "true_only_calls", "false_only_calls"],
+        "properties": {
+          "function": {"type": "string"},
+          "canonical_function": {"type": "string"},
+          "comparison": {
+            "type": "object",
+            "required": ["predicate", "operand_type", "lhs", "rhs", "rhs_kind", "ir_line", "debug_id", "block", "lhs_provenance"],
+            "properties": {
+              "lhs_provenance": {
+                "type": "object",
+                "required": ["value", "steps", "accessors", "complete"],
+                "properties": {
+                  "value": {"type": "string"},
+                  "steps": {"type": "array"},
+                  "accessors": {"type": "array", "items": {"type": "string"}},
+                  "complete": {"type": "boolean"}
+                }
+              }
+            }
+          },
+          "branch": {
+            "type": "object",
+            "required": ["ir_line", "true_label", "false_label"]
+          },
+          "true_only_calls": {"type": "array", "items": {"type": "string"}},
+          "false_only_calls": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

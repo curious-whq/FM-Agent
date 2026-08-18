@@ -173,6 +173,73 @@ def detect_lang_and_comment(file_rel: str, ext_to_lang: Dict[str, str]) -> Tuple
     return lang, comment
 
 
+def _concurrency_context(
+    work_dir: Path,
+    fm_agent_prefix: str,
+    functions: List[dict],
+) -> List[str]:
+    """Annotate batch functions with their concurrency-unit membership.
+
+    Reads fm_agent/concurrency_units.json when present (Stage 0 output) and
+    returns prompt lines telling the spec agent which functions in this batch
+    are part of which concurrency unit, in which thread role, touching which
+    shared objects. Empty when the project has no concurrency units or no
+    batch function participates.
+    """
+    units_path = work_dir / "concurrency_units.json"
+    if not units_path.is_file():
+        return []
+    try:
+        payload = json.loads(units_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    units = payload.get("units") or []
+    if not units:
+        return []
+
+    memberships: Dict[str, List[tuple]] = {}
+    for fn in functions:
+        fn_name = fn["name"]
+        for unit in units:
+            threads = unit.get("threads") or []
+            if isinstance(threads, dict):
+                # Deterministic CU seeds use {partition_id: {role, functions}}.
+                threads = [
+                    {"id": tid, "role": t.get("role"), "functions": t.get("functions") or []}
+                    for tid, t in threads.items()
+                ]
+            for thread in threads:
+                if fn_name in (thread.get("functions") or []):
+                    memberships.setdefault(fn_name, []).append(
+                        (
+                            unit.get("id", "?"),
+                            unit.get("name", "?"),
+                            thread.get("role", "?"),
+                            unit.get("shared_objects") or [],
+                        )
+                    )
+    if not memberships:
+        return []
+
+    lines = ["", "## CONCURRENCY CONTEXT"]
+    lines.append(
+        f"Read {fm_agent_prefix}concurrency_units.json and "
+        f"{fm_agent_prefix}mhp_evidence.json for the full static evidence."
+    )
+    for fn_name in sorted(memberships):
+        for cu_id, cu_name, role, objects in memberships[fn_name]:
+            lines.append(
+                f"- `{fn_name}`: member of `{cu_id}` ({cu_name}), "
+                f"thread role `{role}`, shared objects: {', '.join(objects)}"
+            )
+    lines.append(
+        "For every function above, write a `Concurrency-contract:` block in its "
+        "[SPEC] following system_prompt.md rules: Shared-state, Thread-roles, "
+        "Atomicity-invariant (assertable), Synchronization."
+    )
+    return lines
+
+
 def build_prompt(
     phase: int,
     layer_idx: int,
@@ -206,6 +273,8 @@ def build_prompt(
     lines.append("- Do NOT enumerate members of sets - describe the GOVERNING RULE")
     lines.append("- Specs describe INTENDED CORRECT behavior per the domain (see domain files)")
     lines.append(f"- ALL files below exist in {fm_agent_prefix}extracted_functions/ - read and process each one")
+
+    lines.extend(_concurrency_context(work_dir, fm_agent_prefix, functions))
 
     caller_specs: List[Tuple[str, str]] = []
     caller_expectations: Dict[str, List[Tuple[str, str]]] = {}

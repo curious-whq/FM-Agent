@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent Concurrency Slice Seed",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scenario",
+    "properties",
+    "protocol_seeds",
+    "source_result",
+    "input_summary",
+    "selection",
+    "ranked_candidates"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "scenario": {"type": "object"},
+    "properties": {"type": "array", "items": {"type": "string"}},
+    "protocol_seeds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["function", "file", "line", "role"],
+        "properties": {
+          "function": {"type": "string", "minLength": 1},
+          "file": {"type": "string", "minLength": 1},
+          "line": {"type": "integer", "minimum": 1},
+          "role": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "source_result": {"type": "string"},
+    "input_summary": {
+      "type": "object",
+      "required": [
+        "candidate_count",
+        "mhp_alias_pairs",
+        "stack_local_pairs_filtered",
+        "thread_edge_count",
+        "protocol_seed_count",
+        "source_seeds_validated",
+        "truncated"
+      ]
+    },
+    "selection": {
+      "type": "object",
+      "required": [
+        "top_k",
+        "selected_count",
+        "functions",
+        "files",
+        "thread_edges",
+        "candidate_ids"
+      ]
+    },
+    "groups": {"type": "array"},
+    "ranked_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "score", "reasons", "store", "load", "evidence"]
+      }
+    },
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

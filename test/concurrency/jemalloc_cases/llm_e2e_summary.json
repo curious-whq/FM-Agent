@@ -1,0 +1,28 @@
+{
+  "total": 3,
+  "success": 3,
+  "success_rate": 1.0,
+  "results": [
+    {
+      "case": "arena_migration",
+      "status": "success",
+      "reason": "synthesized_harness:success",
+      "summary": "GenMC completed without reporting a violation.",
+      "elapsed_sec": 0.04
+    },
+    {
+      "case": "lifecycle_cleanup",
+      "status": "success",
+      "reason": "synthesized_harness:success",
+      "summary": "GenMC completed without reporting a violation.",
+      "elapsed_sec": 0.041
+    },
+    {
+      "case": "tcache_transfer",
+      "status": "success",
+      "reason": "synthesized_harness:success",
+      "summary": "GenMC completed without reporting a violation.",
+      "elapsed_sec": 0.035
+    }
+  ]
+}

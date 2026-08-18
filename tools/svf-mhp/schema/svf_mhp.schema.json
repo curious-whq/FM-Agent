@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent SVF MHP Result",
+  "type": "object",
+  "required": ["schema_version", "bitcode", "race_candidates"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "bitcode": {
+      "oneOf": [
+        {"type": "string"},
+        {"type": "array", "items": {"type": "string"}}
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "load_count": {"type": "integer"},
+        "store_count": {"type": "integer"},
+        "thread_edge_count": {"type": "integer"},
+        "mhp_alias_pairs": {"type": "integer"},
+        "stack_local_pairs_filtered": {"type": "integer"},
+        "unprotected_race_candidates": {"type": "integer"}
+      },
+      "additionalProperties": true
+    },
+    "summary_extra": {
+      "type": "object",
+      "properties": {
+        "mhp_alias_pairs": {"type": "integer"},
+        "stack_local_pairs_filtered": {"type": "integer"},
+        "unprotected_race_candidates": {"type": "integer"},
+        "max_pairs": {"type": "integer"},
+        "focus_patterns": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "focused_load_count": {"type": "integer"},
+        "focused_store_count": {"type": "integer"},
+        "queried_pair_count": {"type": "integer"},
+        "truncated": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "thread_edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["creator", "thread_entry", "via"],
+        "properties": {
+          "creator": {"type": "string"},
+          "thread_entry": {"type": "string"},
+          "via": {"type": "string"},
+          "source_loc": {"type": "string"},
+          "fork_site_icfg_node_id": {"type": "integer"},
+          "indirect": {"type": "boolean"}
+        },
+        "additionalProperties": true
+      }
+    },
+    "race_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["store", "load"],
+        "properties": {
+          "store": {"$ref": "#/$defs/access"},
+          "load": {"$ref": "#/$defs/access"},
+          "mhp": {"type": "boolean"},
+          "alias": {"type": "boolean"},
+          "protected_by_common_lock": {"type": "boolean"}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "$defs": {
+    "access": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string"},
+        "stmt": {"type": "string"},
+        "source_loc": {"type": "string"},
+        "source_loc_origin": {
+          "type": "string",
+          "enum": ["", "icfg_node", "svf_value", "basic_block"]
+        },
+        "function": {"type": "string"},
+        "memory_targets": {
+          "type": "object",
+          "properties": {
+            "classification": {
+              "type": "string",
+              "enum": ["stack_only", "shared_capable", "empty", "unknown"]
+            },
+            "stack": {"type": "integer"},
+            "heap": {"type": "integer"},
+            "global": {"type": "integer"},
+            "other": {"type": "integer"}
+          },
+          "additionalProperties": false
+        },
+        "icfg_node_id": {"type": "integer"},
+        "stmt_id": {"type": "integer"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

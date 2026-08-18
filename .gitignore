@@ -220,3 +220,17 @@ docs/superpowers/
 .codegraph/
 CLAUDE.md
 AGENTS.md
+
+
+# Local IDE/build artifacts
+.idea/
+compile_commands.json
+*.dot
+
+# Target projects are not FM-Agent source
+third/
+
+# Locally installed GenMC
+tools/genmc/bin/
+tools/genmc/lib/
+tools/genmc/__pycache__/

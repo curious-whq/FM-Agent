@@ -9,13 +9,15 @@ You are given a single batch prompt file path in the prompt. Your ONLY job is to
 1. Read the batch prompt `.txt` file specified in the prompt — it lists the functions to spec and provides caller expectations
 2. Read `fm_agent/spec_prompts/system_prompt.md` for mandatory spec format rules
 3. Read any domain context files mentioned in the batch prompt (e.g., `engine_overview.txt`, `phase_NN_types.txt`)
-4. For EACH function listed in the batch prompt:
+4. If `fm_agent/concurrency_units.json` and `fm_agent/mhp_evidence.json` exist, read them — they describe which functions run in parallel and which shared objects they access
+5. For EACH function listed in the batch prompt:
    a. Read the extracted function file
    b. If layer > 0, read earlier-layer caller specs mentioned in the batch prompt
    c. Generate a behavioral spec following the `[SPEC]` format
    d. Generate callee expectations in `[INFO]` format
    e. Write the COMPLETE file — prepend `[SPEC]` and `[INFO]` blocks, followed by the **UNCHANGED** original source code
    f. Save the file back to the **SAME path** (overwriting the original)
+   g. If the function participates in a concurrency unit (or touches shared state per `mhp_evidence.json`), add a `Concurrency-contract:` block to its spec following `system_prompt.md` rules — shared objects, thread roles, an assertable atomicity invariant, and required synchronization
 
 ---
 

@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "bitcode": "versioned_snapshot_synthetic.bc",
+  "scenario": "versioned_snapshot",
+  "atomic_roots": ["reader", "writer"],
+  "max_call_depth": 1,
+  "summary": {
+    "actual_root_count": 2,
+    "event_function_count": 6,
+    "event_family_count": 6,
+    "lowered_instruction_count": 6
+  },
+  "actual_roots": ["reader", "writer"],
+  "event_functions": [
+    {
+      "function": "atomic_load_version",
+      "canonical_function": "atomic_load_version",
+      "call_chains": [["reader", "atomic_load_version"]],
+      "canonical_call_chains": [["reader", "atomic_load_version"]],
+      "call_site_order_evidence": [{
+        "caller": "reader",
+        "canonical_caller": "reader",
+        "ir_line": 11,
+        "constant_arguments": [{"index": 1, "bit_width": 32, "value": 5}],
+        "requested_order_value": 5,
+        "requested_order": "seq_cst",
+        "instruction": "call atomic_load_version(version, seq_cst)"
+      }],
+      "families": [{"kind": "load", "operation": null, "lowered_order_alternatives": ["seq_cst"], "instruction_count": 1, "instructions": []}]
+    },
+    {
+      "function": "atomic_store_announcement",
+      "canonical_function": "atomic_store_announcement",
+      "call_chains": [["reader", "atomic_store_announcement"]],
+      "canonical_call_chains": [["reader", "atomic_store_announcement"]],
+      "call_site_order_evidence": [{
+        "caller": "reader",
+        "canonical_caller": "reader",
+        "ir_line": 12,
+        "constant_arguments": [{"index": 2, "bit_width": 32, "value": 5}],
+        "requested_order_value": 5,
+        "requested_order": "seq_cst",
+        "instruction": "call atomic_store_announcement(announcement, value, seq_cst)"
+      }],
+      "families": [{"kind": "store", "operation": null, "lowered_order_alternatives": ["seq_cst"], "instruction_count": 1, "instructions": []}]
+    },
+    {
+      "function": "atomic_load_published",
+      "canonical_function": "atomic_load_published",
+      "call_chains": [["reader", "atomic_load_published"]],
+      "canonical_call_chains": [["reader", "atomic_load_published"]],
+      "call_site_order_evidence": [{
+        "caller": "reader",
+        "canonical_caller": "reader",
+        "ir_line": 13,
+        "constant_arguments": [{"index": 1, "bit_width": 32, "value": 1}],
+        "requested_order_value": 1,
+        "requested_order": "consume",
+        "instruction": "call atomic_load_published(published, consume)"
+      }],
+      "families": [{"kind": "load", "operation": null, "lowered_order_alternatives": ["acquire"], "instruction_count": 1, "instructions": []}]
+    },
+    {
+      "function": "atomic_store_published",
+      "canonical_function": "atomic_store_published",
+      "call_chains": [["writer", "atomic_store_published"]],
+      "canonical_call_chains": [["writer", "atomic_store_published"]],
+      "call_site_order_evidence": [{
+        "caller": "writer",
+        "canonical_caller": "writer",
+        "ir_line": 21,
+        "constant_arguments": [{"index": 2, "bit_width": 32, "value": 3}],
+        "requested_order_value": 3,
+        "requested_order": "release",
+        "instruction": "call atomic_store_published(published, new_value, release)"
+      }],
+      "families": [{"kind": "store", "operation": null, "lowered_order_alternatives": ["release"], "instruction_count": 1, "instructions": []}]
+    },
+    {
+      "function": "atomic_add_version",
+      "canonical_function": "atomic_add_version",
+      "call_chains": [["writer", "atomic_add_version"]],
+      "canonical_call_chains": [["writer", "atomic_add_version"]],
+      "call_site_order_evidence": [{
+        "caller": "writer",
+        "canonical_caller": "writer",
+        "ir_line": 22,
+        "constant_arguments": [
+          {"index": 1, "bit_width": 32, "value": 1},
+          {"index": 2, "bit_width": 32, "value": 5}
+        ],
+        "requested_order_value": 5,
+        "requested_order": "seq_cst",
+        "instruction": "call atomic_add_version(version, 1, seq_cst)"
+      }],
+      "families": [{"kind": "atomicrmw", "operation": "add", "lowered_order_alternatives": ["seq_cst"], "instruction_count": 1, "instructions": []}]
+    },
+    {
+      "function": "atomic_load_announcement",
+      "canonical_function": "atomic_load_announcement",
+      "call_chains": [["writer", "atomic_load_announcement"]],
+      "canonical_call_chains": [["writer", "atomic_load_announcement"]],
+      "call_site_order_evidence": [{
+        "caller": "writer",
+        "canonical_caller": "writer",
+        "ir_line": 23,
+        "constant_arguments": [{"index": 1, "bit_width": 32, "value": 5}],
+        "requested_order_value": 5,
+        "requested_order": "seq_cst",
+        "instruction": "call atomic_load_announcement(announcement, seq_cst)"
+      }],
+      "families": [{"kind": "load", "operation": null, "lowered_order_alternatives": ["seq_cst"], "instruction_count": 1, "instructions": []}]
+    }
+  ],
+  "limitations": ["Synthetic target-independent evidence fixture."]
+}

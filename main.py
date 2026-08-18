@@ -81,12 +81,25 @@ def _run_spec_generation_batch(
     ]
     fm_reminder = ("IMPORTANT: fm_agent/ is your output workspace, not project source. "
                     "Do NOT modify any existing project files.")
+    # Concurrency context (Stage 0 output): pass the evidence to the spec agent
+    # so it can write Concurrency-contract blocks for shared-state functions.
+    conc_inputs = []
+    conc_hint = ""
+    for rel in ("fm_agent/concurrency_units.json", "fm_agent/mhp_evidence.json"):
+        if os.path.isfile(os.path.join(proj_dir, rel)):
+            conc_inputs.append(rel)
+    if conc_inputs:
+        conc_hint = (
+            "Concurrency evidence is available: read " + ", ".join(conc_inputs) +
+            " and write a Concurrency-contract block in every [SPEC] whose "
+            "function participates in a concurrency unit or touches shared state. "
+        )
     if attempt == 1:
         prompt = (
             f"Process the batch prompt file at {batch_prompt_rel}. "
             f"Read it and fm_agent/spec_prompts/system_prompt.md, "
             f"generate behavioral specs for each function listed, "
-            f"and write the complete specced files directly. {fm_reminder}"
+            f"and write the complete specced files directly. {conc_hint}{fm_reminder}"
         )
     else:
         prompt = (
@@ -94,7 +107,7 @@ def _run_spec_generation_batch(
             f"Some functions may already have specs from a previous attempt. "
             f"Check each function file — only generate specs for those "
             f"that don't have [SPEC] blocks yet. "
-            f"Read fm_agent/spec_prompts/system_prompt.md for the format rules. {fm_reminder}"
+            f"Read fm_agent/spec_prompts/system_prompt.md for the format rules. {conc_hint}{fm_reminder}"
         )
     prompt_file = os.path.join(proj_dir, "fm_agent", "workflow_spec_step4_batch.md")
     if is_cli_backend_enabled():
@@ -102,7 +115,7 @@ def _run_spec_generation_batch(
             model=OPENCODE_SPEC_MODEL,
             prompt=prompt,
             cwd=proj_dir,
-            files=[prompt_file],
+            files=[prompt_file] + conc_inputs,
         )
     else:
         command = [
@@ -122,7 +135,7 @@ def _run_spec_generation_batch(
                 "fm_agent/workflow_spec_step4_batch.md",
                 batch_prompt_rel,
                 "fm_agent/spec_prompts/system_prompt.md",
-            ],
+            ] + conc_inputs,
             output_files=function_files,
             summary=f"OpenCode spec generation for {batch_file}",
             metadata={
@@ -137,7 +150,114 @@ def _run_spec_generation_batch(
         return exc.returncode
 
 
-def run_pipeline(proj_dir, resume=False, required_source_files=None):
+def _run_concurrency_stage(proj_dir, work_dir, script_dir):
+    """Stage 0: concurrency unit discovery for parallel C/C++ programs.
+
+    0a — deterministic static MHP analysis (src/mhp.py) writing
+    ``fm_agent/mhp_evidence.json``: thread entries, parallel partitions,
+    shared objects, and evidence chains.
+
+    0b — optional LLM refinement via opencode reading the evidence and
+    producing bounded ``fm_agent/concurrency_units.json``. Falls back to
+    deterministic CU seeds derived from the evidence when refinement is
+    disabled or fails, so the pipeline always has concrete units to consume.
+    """
+    from config import CONCURRENCY_LLM_REFINE, OPENCODE_SETUP_MODEL
+    from src.mhp import run_mhp_static, candidate_cus_from_evidence
+    from src.opencode_trace import run_opencode_traced
+    from src.cli_backend import build_agent_command, is_cli_backend_enabled
+
+    print("[Pipeline] Stage 0a: Static may-happen-in-parallel analysis ...")
+    trace_dir = os.path.join(work_dir, "trace")
+    evidence = run_mhp_static(proj_dir, trace_dir=trace_dir)
+    evidence_path = os.path.join(work_dir, "mhp_evidence.json")
+    with open(evidence_path, "w", encoding="utf-8") as f:
+        json.dump(evidence, f, indent=2, ensure_ascii=False)
+    stats = evidence["stats"]
+    print(
+        f"[Pipeline] Stage 0a: {stats['thread_entries']} thread entr{'y' if stats['thread_entries'] == 1 else 'ies'}, "
+        f"{stats['partitions']} partitions, {stats['shared_objects']} shared objects, "
+        f"{stats['mhp_pairs']} mhp pairs (backend={evidence['backend']})"
+    )
+    if not stats["thread_entries"]:
+        print("[Pipeline] Stage 0: no thread-create sites found; skipping concurrency units.")
+        return
+
+    units_path = os.path.join(work_dir, "concurrency_units.json")
+    # A stale file from a previous run must not be mistaken for this run's
+    # refinement output (e.g. when the LLM call fails or is skipped).
+    try:
+        os.remove(units_path)
+    except OSError:
+        pass
+    refined = False
+    if CONCURRENCY_LLM_REFINE:
+        print("[Pipeline] Stage 0b: Refining concurrency units via LLM ...")
+        workflow_dst = os.path.join(work_dir, "workflow_concurrency_units.md")
+        shutil.copy2(
+            os.path.join(script_dir, "md", "workflow_concurrency_units.md"),
+            workflow_dst,
+        )
+        prompt = (
+            "Process the workflow file at fm_agent/workflow_concurrency_units.md. "
+            "Read fm_agent/mhp_evidence.json and the project source, then write "
+            "fm_agent/concurrency_units.json exactly as specified. "
+            "IMPORTANT: fm_agent/ is your output workspace, not project source. "
+            "Do NOT modify any existing project files."
+        )
+        if is_cli_backend_enabled():
+            command = build_agent_command(
+                model=OPENCODE_SETUP_MODEL,
+                prompt=prompt,
+                cwd=proj_dir,
+                files=["fm_agent/workflow_concurrency_units.md"],
+            )
+        else:
+            command = [
+                "opencode", "run",
+                "--model", f"{OPENCODE_MODEL_PROVIDER}/{OPENCODE_SETUP_MODEL}",
+                "--file", "fm_agent/workflow_concurrency_units.md",
+                "--", prompt,
+            ]
+        try:
+            run_opencode_traced(
+                proj_dir=proj_dir,
+                work_dir=work_dir,
+                command=command,
+                stage="concurrency_units_refinement",
+                input_files=[
+                    "fm_agent/workflow_concurrency_units.md",
+                    "fm_agent/mhp_evidence.json",
+                ],
+                output_files=["fm_agent/concurrency_units.json"],
+                summary="OpenCode concurrency unit refinement (Stage 0b)",
+                metadata={"evidence_stats": stats},
+            )
+        except Exception as exc:
+            logging.warning(
+                "Concurrency unit refinement failed (%s); falling back to static CU seeds.",
+                exc,
+            )
+        try:
+            with open(units_path, "r", encoding="utf-8") as f:
+                units = json.load(f)
+            if isinstance(units.get("units"), list) and units["units"]:
+                refined = True
+                print(f"[Pipeline] Stage 0b: refined {len(units['units'])} concurrency units.")
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    if not refined:
+        seeds = candidate_cus_from_evidence(evidence)
+        with open(units_path, "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 1, "units": seeds}, f, indent=2, ensure_ascii=False)
+        print(
+            f"[Pipeline] Stage 0: wrote {len(seeds)} deterministic CU seeds "
+            f"(LLM refinement {'disabled' if not CONCURRENCY_LLM_REFINE else 'failed'}): {units_path}"
+        )
+
+
+def run_pipeline(proj_dir, resume=False, required_source_files=None, concurrency=False):
     if not os.path.isdir(proj_dir):
         print(f"[Pipeline] ERROR: proj_dir does not exist or is not a directory: {proj_dir}")
         sys.exit(1)
@@ -186,6 +306,11 @@ def run_pipeline(proj_dir, resume=False, required_source_files=None):
     # run fm_agent/ was just wiped so it is equivalent to force=True.
     print("[Pipeline] Extracting functions from source files...")
     run_extraction(proj_dir, work_dir=work_dir, force=not resume, verbose=True)
+
+    # Stage 0 (concurrency extension): discover concurrency units before spec
+    # generation so batches can be organized around shared-state boundaries.
+    if concurrency:
+        _run_concurrency_stage(proj_dir, work_dir, script_dir)
 
     # Copy system_prompt.md to spec_prompts/system_prompt.md
     spec_prompts_dir = os.path.join(work_dir, "spec_prompts")
@@ -405,6 +530,11 @@ def run_pipeline(proj_dir, resume=False, required_source_files=None):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "genmc":
+        from src.genmc import main as genmc_main
+
+        raise SystemExit(genmc_main(sys.argv[2:]))
+
     parser = argparse.ArgumentParser(
         usage="python3 main.py <proj_dir> [--resume] [--incremental INTENT_FILE] "
               "[--isolate] [--entry-func PATH] [--end-func PATH ...]",
@@ -429,6 +559,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Run the pipeline against an isolated git worktree snapshot of "
         "the project instead of the project directory itself.",
+    )
+    parser.add_argument(
+        "--concurrency",
+        action="store_true",
+        help="Enable the concurrency extension: discover concurrency units "
+        "(thread topology, shared state, MHP evidence) before spec generation. "
+        "Only meaningful for C/C++ projects with thread creation.",
     )
     parser.add_argument(
         "--entry-func",
@@ -512,7 +649,7 @@ if __name__ == "__main__":
             if args.incremental and old_commit:
                 run_incremental_pipeline(run_dir, intent_path, old_commit)
             else:
-                run_pipeline(run_dir, resume=resume)
+                run_pipeline(run_dir, resume=resume, concurrency=args.concurrency)
             # Record the commit that was processed. Written after the pipeline since
             # it recreates fm_agent/; with --isolate it lives in the snapshot and is
             # copied back to the real project below. Only recorded on success so a

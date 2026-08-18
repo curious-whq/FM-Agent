@@ -177,8 +177,17 @@ def _has_terminating_statement(block, language):
 
 
 def _parse_spec_conditions(spec):
+    # Tolerate raw file text with comment prefixes (the real pipeline strips
+    # them, but verification may receive the spec in raw form).
+    if spec and any(line.lstrip().startswith(("//", "#", "--", "%", "/*", "*"))
+                    for line in spec.splitlines()[:5]):
+        from .parser import _strip_section_comment_prefix
+        spec = "\n".join(_strip_section_comment_prefix(line) for line in spec.splitlines())
     pre_match = re.search(r'Pre-condition:\s*\n(.*?)(?=\nPost-condition:|\Z)', spec, re.DOTALL)
-    post_match = re.search(r'Post-condition:\s*\n(.*)', spec, re.DOTALL)
+    post_match = re.search(
+        r'Post-condition:\s*\n(.*?)(?=\nConcurrency-contract:|\Z)',
+        spec, re.DOTALL,
+    )
     pre = pre_match.group(1).strip() if pre_match else None
     post = post_match.group(1).strip() if post_match else None
     return pre, post

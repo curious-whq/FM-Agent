@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FM-Agent GenMC Mutation Results",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "harness",
+    "memory_model",
+    "expected",
+    "baseline",
+    "mutants",
+    "ok",
+    "failures"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "harness": {"type": "string"},
+    "memory_model": {"type": "string", "const": "rc11"},
+    "baseline": {"$ref": "#/$defs/result"},
+    "mutants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "result"],
+        "properties": {
+          "name": {"type": "string"},
+          "result": {"$ref": "#/$defs/result"}
+        }
+      }
+    },
+    "ok": {"type": "boolean"},
+    "failures": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "result": {
+      "type": "object",
+      "required": [
+        "status",
+        "returncode",
+        "summary",
+        "diagnostic",
+        "complete_executions"
+      ],
+      "properties": {
+        "status": {"type": "string"},
+        "returncode": {"type": ["integer", "null"]},
+        "summary": {"type": "string"},
+        "diagnostic": {"type": ["string", "null"]},
+        "complete_executions": {"type": ["integer", "null"]}
+      }
+    }
+  },
+  "additionalProperties": true
+}

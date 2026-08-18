@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "mutations": [
+    {
+      "name": "publish_before_initialization",
+      "event": "writer_initialize",
+      "other_event": "writer_publish",
+      "operator": "swap_event_bodies"
+    },
+    {
+      "name": "retire_before_quiescence",
+      "event": "writer_wait_quiescent",
+      "other_event": "writer_retire_old",
+      "operator": "swap_event_bodies"
+    },
+    {
+      "name": "observe_before_announcement",
+      "event": "reader_announce",
+      "other_event": "reader_load_published",
+      "operator": "swap_event_bodies"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+[SPEC]
+Unit: src/arenas_management.c
+
+thread_migrate_arena(tsd_t *tsd) -> void
+
+Pre-condition:
+  - the calling thread is registered with old_arena (nthreads_old >= 1)
+  - no other thread is migrating the same tsd
+
+Post-condition:
+  - old_arena.nthreads decreases by one and new_arena.nthreads increases by one
+  - the thread's tsd arena pointer refers to new_arena
+
+Concurrency-contract:
+  Shared-state:
+    - old_arena.nthreads: atomic uint; accessed by arena_nthreads_dec (relaxed fetch_sub), observers (relaxed load)
+    - new_arena.nthreads: atomic uint; accessed by arena_nthreads_inc (relaxed fetch_add), observers (relaxed load)
+    - migrate_done: atomic bool; written by arena_migrate (release store), read by observers (acquire load)
+    - migrate_go_exit: atomic bool; written by arena_migrate_finish (release store), read by worker (acquire load)
+  Thread-roles:
+    - migrate_worker: arena_migrate; transfers accounting, reassociates tsd, publishes completion, waits for exit permission
+    - migrate_observer: validates post-migration counts after observing migrate_done; grants exit permission
+  Atomicity-invariant:
+    - after the observer sees migrate_done, old_arena.nthreads == 0 and new_arena.nthreads == 1
+    - the worker's tsd arena value == ARENA_NEW after migration
+  Synchronization:
+    - migrate_done store must be release; observer load must be acquire (publication)
+    - migrate_go_exit store must be release; worker load must be acquire
+    - nthreads accounting uses relaxed atomics only
+[SPEC]

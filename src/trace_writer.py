@@ -49,8 +49,21 @@ def record_llm_exchange(trace_dir, event_id, event, messages, response=None):
 
     children = []
     metadata = event.setdefault("metadata", {})
-    for idx, message in enumerate(messages):
-        role = message.get("role", "message")
+    # Retry loops keep appending (user/assistant) pairs; recording the FULL
+    # history on every attempt explodes the payload directory (thousands of
+    # files per synthesis). Record the system prompt plus the most recent
+    # user/assistant pair only.
+    if messages and isinstance(messages[0], dict) and messages[0].get("role") == "system":
+        recent = [messages[0]] + list(messages[-2:])
+    else:
+        recent = list(messages[-3:])
+    for idx, message in enumerate(recent):
+        if isinstance(message, str):
+            role = "message"
+            content = message
+        else:
+            role = message.get("role", "message")
+            content = message.get("content", "")
         filename = f"message_{idx:02d}_{role}.txt"
         if role == "system":
             item_type = "system_prompt"
@@ -60,6 +73,8 @@ def record_llm_exchange(trace_dir, event_id, event, messages, response=None):
             item_type = "assistant_output"
         else:
             item_type = "message"
+        if not isinstance(content, str):
+            content = str(content)
         children.append(
             {
                 "type": item_type,
@@ -68,7 +83,7 @@ def record_llm_exchange(trace_dir, event_id, event, messages, response=None):
                     trace_dir,
                     event_id,
                     filename,
-                    message.get("content", ""),
+                    content,
                 ),
             }
         )
