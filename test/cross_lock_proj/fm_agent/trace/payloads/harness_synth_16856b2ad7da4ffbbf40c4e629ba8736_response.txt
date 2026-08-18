@@ -1,0 +1,52 @@
+[HARNESS_START]
+#include <stddef.h>
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include "src/hmcslock.h"
+
+// Shared state required by the concurrency contract
+hmcs_lock_t lock;
+int shared_data = 0;     // non-atomic, protected by the lock
+int critical_count = 0;  // non-atomic, used to check mutual exclusion
+
+void *thread1(void *arg) {
+    hmcs_qnode_t qnode = { .status = HMCS_WAIT };
+    hmcslock_acquire(&lock, &qnode);
+
+    // Critical section
+    critical_count++;
+    assert(critical_count == 1);  // mutual-exclusion check
+    shared_data = 1;
+    critical_count--;
+
+    hmcslock_release(&lock, &qnode);
+    return NULL;
+}
+
+void *thread2(void *arg) {
+    hmcs_qnode_t qnode = { .status = HMCS_WAIT };
+    hmcslock_acquire(&lock, &qnode);
+
+    // Critical section
+    critical_count++;
+    assert(critical_count == 1);  // mutual-exclusion check
+    // The acquiring thread must see the update from thread1
+    // if release/acquire memory ordering is correctly implemented.
+    assert(shared_data == 1);
+    critical_count--;
+
+    hmcslock_release(&lock, &qnode);
+    return NULL;
+}
+
+int main() {
+    hmcslock_init(&lock);
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, thread1, NULL);
+    pthread_create(&t2, NULL, thread2, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+[HARNESS_END]

@@ -1,0 +1,16 @@
+[POST_START]
+Natural language post-condition:
+The function returns a pointer to a dynamically allocated `bst_node_t` structure. The returned pointer is not `NULL`. The allocated structure is fully initialized: its `key` field holds the value of the input parameter `key` (which is an `int` not equal to `INT_MIN`), both `child[0]` and `child[1]` are set to `NULL`, and the `lock` field is initialized via `tspin_init`. The memory is freshly allocated on the heap, and no other valid pointer in the program refers to this object. The caller acquires sole ownership of the allocated memory and is responsible for eventually freeing it to avoid memory leaks. If `malloc` were to return `NULL`, the `assert(n)` would abort the program, so no normal return occurs; thus the post-condition only applies when the function returns normally.
+
+Formal logic post-condition (expressed in a C verification style, e.g., ACSL-like):
+```
+ensures \result != \null;
+ensures \result->key == key;
+ensures \result->child[0] == \null;
+ensures \result->child[1] == \null;
+ensures tspin_init_post(&(\result->lock));  // lock is in initialized state
+ensures \fresh(\result, sizeof(bst_node_t));
+ensures \valid(\result);
+```
+The pointer satisfies allocation-specific properties: it may be safely passed to `free`, and it does not alias any other pointer valid in the current state.
+[POST_END]

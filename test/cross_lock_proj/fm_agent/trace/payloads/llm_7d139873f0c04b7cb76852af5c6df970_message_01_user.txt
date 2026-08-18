@@ -1,0 +1,24 @@
+Programming language: C
+
+Pre-condition:
+- t is a non-null pointer to an uninitialized bst_t.
+  - No other thread is concurrently accessing *t.
+
+Code block:
+```c
+Line 1: void bst_init(bst_t *t)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     t->head.key      = INT_MIN;
+Line 5:     t->head.child[0] = NULL;
+Line 6:     t->head.child[1] = NULL;
+Line 7:     tspin_init(&t->head.lock);
+Line 8: }
+```
+
+Additional context:
+tspin_init(tspin_t *lock) -> void
+Pre-condition: lock points to an uninitialized tspin_t.
+  Post-condition: lock->state == 0 (FREE). The lock is ready for
+    tspin_acquire / tspin_release operations.
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

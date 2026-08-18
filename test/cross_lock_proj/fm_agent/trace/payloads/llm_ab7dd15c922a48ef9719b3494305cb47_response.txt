@@ -1,0 +1,20 @@
+[POST_START]
+Post-condition (natural language):
+The function completes normally with no early return. The `bst_t` structure pointed to by `t` remains allocated and valid, but its tree is now empty: `t->head.child[1` is `NULL`. All `bst_node_t` nodes that were reachable from `t->head.child[1` at the moment of the call have been deallocated (freed). No other memory locations are modified, and no resources are leaked from the tree's nodes.
+
+Post-condition (formal logic):
+```
+// State predicates
+let S = {n | n was reachable from t->head.child[1] before the call}
+let t_old be the value of t at entry
+
+ensures:
+  t_old != NULL
+  ∧ t == t_old                          // t pointer unchanged
+  ∧ is_valid_bst_structure(t)           // t's structure is intact (e.g., head exists)
+  ∧ t->head.child[1] == NULL            // tree is now empty
+  ∧ ∀n ∈ S : freed(n)                  // all former tree nodes are freed
+  ∧ ∀p ∉ S ∪ {t} : *p == old(*p)       // no other memory modified
+  ∧ no_active_exceptions()
+```
+[POST_END]

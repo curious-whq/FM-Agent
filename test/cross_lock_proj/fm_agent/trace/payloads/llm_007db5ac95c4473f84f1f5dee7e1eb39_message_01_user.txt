@@ -1,0 +1,58 @@
+Programming language: C
+
+Pre-condition:
+- q is non-NULL and was previously initialized by uqueue_init
+  - reclaim is either NULL or a valid function pointer accepting (uqueue_node_t *, void *)
+
+Code block:
+```c
+Line 1: void *uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg)
+Line 2: {
+Line 3:     assert(q);
+Line 4:     for (;;) {
+Line 5:         uint8_t f_stamp, l_stamp, n_stamp, chk_stamp;
+Line 6:         uqueue_node_t *first = sp_get(&q->head, &f_stamp);
+Line 7:         uqueue_node_t *last  = sp_get(&q->tail, &l_stamp);
+Line 8:         uqueue_node_t *next  = sp_get_rlx(&first->next, &n_stamp);
+Line 9:         if (first != sp_get(&q->head, &chk_stamp) || chk_stamp != f_stamp)
+Line 10:             continue;
+Line 11:         if (first == last) {
+Line 12:             if (next == NULL)
+Line 13:                 return NULL;   
+Line 14:             sp_cmpxchg(&q->tail, last, l_stamp,
+Line 15:                        next, (uint8_t)(l_stamp + 1));
+Line 16:             continue;
+Line 17:         }
+Line 18:         void *data = next->data;
+Line 19:         if (sp_cmpxchg(&q->head, first, f_stamp,
+Line 20:                        next, (uint8_t)(f_stamp + 1))) {
+Line 21:             if (reclaim && first != &q->sentinel)
+Line 22:                 reclaim(first, arg);
+Line 23:             return data;
+Line 24:         }
+Line 25:     }
+Line 26: }
+```
+
+Additional context:
+sp_get(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion of the stamped value and writes the stamp portion to *stamp_out; the load uses seq_cst ordering and synchronizes-with all prior seq_cst stores to *a
+
+sp_get_rlx(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion and stamp portion (same extraction as sp_get) but with relaxed memory ordering; provides no inter-thread happens-before guarantees
+
+sp_cmpxchg(stamped_ptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) -> bool
+Pre-condition: a points to a valid _Atomic uintptr_t; e_ptr is 16-byte aligned; n_ptr is 16-byte aligned or NULL; both stamps are in [0, 15]
+  Post-condition: atomically compares the value at *a with sp_encode(e_ptr, e_stamp); on match, stores sp_encode(n_ptr, n_stamp) and returns true; on mismatch, updates the caller-visible e_ptr/e_stamp to the current value at *a and returns false. Both success and failure use seq_cst ordering.
+
+reclaim(uqueue_node_t *node, void *arg) -> void
+Pre-condition: node is a non-NULL node that was dequeued and is no longer reachable from q; arg is an opaque caller-provided value
+  Post-condition: the node is freed or returned to a free pool; the caller must not access node's memory after reclaim returns
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the load of first->next must use seq_cst ordering to synchronize-with the enqueuer's seq_cst CAS on last->next (which is identical to first->next when the queue contains one element), establishing that the subsequent plain read of next->data sees the enqueuer's data write. Using relaxed ordering for this load (as this implementation does) provides no ordering guarantee — under weak memory models the dequeuer may observe the updated next pointer but stale data. The head CAS uses seq_cst and synchronizes-with other dequeuers. The tail read uses seq_cst for a consistent snapshot.
+  Atomicity: a value dequeued by one thread is either fully removed from the queue (head advanced, data returned, reclaim called) or not removed at all; no thread observes an intermediate state where head has advanced but the data has not yet been returned
+  Shared-state: q->head (consumers read and CAS-write), q->tail (consumers read, producers write), each node's ->next (producers CAS-write, consumers read), each node's ->data (producer plain-writes, consumer reads)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

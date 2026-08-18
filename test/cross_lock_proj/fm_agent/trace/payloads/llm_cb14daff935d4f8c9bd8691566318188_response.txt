@@ -1,0 +1,33 @@
+[POST_START]
+**Post-condition (natural language):**
+The calling thread has released the HMCS lock that it acquired through `qnode`. The thread no longer holds any lock protected by this `qnode`; `qnode` is now detached and can safely be reused for a future acquisition.
+
+If a successor waiting in the queue existed or is detected during release (whether through a non‑NULL `qnode->next` or because a CAS on the lock’s tail failed, revealing an in‑flight enqueue), that successor’s status variable is atomically set to a granted state using `memory_order_release`. This store *synchronizes‑with* the successor’s `memory_order_acquire` spin on that status, thereby ensuring that all side effects performed by the releasing thread inside its critical section *happen‑before* any subsequent operation executed by the successor. Thus, a consumer thread that acquires the lock after this release is guaranteed to observe all critical‑section updates of the prior owner.
+
+If no successor is present, the lock is made available: `lock->tail` is atomically updated to `NULL` (or an equivalent free‑state value) with appropriate ordering, allowing any future thread to acquire the lock. In this case no ownership handoff occurs.
+
+If the release of this node leaves its cohort with no remaining participants in the local queue, the parent lock (if any) is recursively released following the identical ownership‑transfer protocol and memory‑ordering guarantees. The entire operation is lock‑free, performs a bounded number of atomic steps, and does not block.
+
+Because the handoff store uses `memory_order_release`, the release/acquire pair forms a synchronizes‑with edge; writes to non‑atomic variables that were performed before the release are visible to the successor after its acquire spin finishes. For any store that is performed with `memory_order_relaxed` (e.g., certain queue maintenance updates), the post‑condition explicitly notes that its effect is **not** guaranteed to be immediately visible to other threads; only the release‑store to `status` provides the necessary ordering for cross‑thread visibility.
+
+**Formal logic:**
+Let `release_thread` be the calling thread. Let `L` be the lock pointed to by `lock` and `Q` be `qnode`.  
+Define `held(L, Q, t)` ≡ thread `t` has acquired `L` via `Q` and not yet released it.  
+Define `successor(L, Q, S)` ≡ the node `S` is the next waiting node in the queue after `Q` (i.e., `Q->next == S`).  
+Define `critical_section_writes(t)` as the set of memory writes performed by thread `t` inside its critical section before calling this function.
+
+After the call to `hmcslock_release(lock, qnode)` returns, the following hold:
+- `¬ held(L, Q, release_thread)`.
+- If `(∃ S: Q->next == S)` before the release or `Q->next` becomes non‑NULL during the release (due to a concurrent enqueue revealed by a failed CAS on `L->tail`):
+  - `S->status = GRANTED` (the value that permits the successor to enter the critical section).
+  - The store to `S->status` is performed with `memory_order_release`, hence:
+    - Release-store to `S->status` *synchronizes‑with* the acquire load on `S->status` performed by the successor thread `t_succ`.
+    - Consequently, all of `critical_section_writes(release_thread)` *happen‑before* all subsequent operations of `t_succ`.
+  - `held(L, S, t_succ)` eventually becomes true, but at most one successor receives ownership.
+- If after the release procedure `Q->next == NULL` and the CAS `L->tail ← NULL` succeeded (i.e., no successor appeared):  
+  - `L->tail == NULL`, and the lock is free (`∀ t, ¬∃ Q' . held(L, Q', t)`).
+- For every parent cohort lock `L_p` that is recursively released as a consequence of this operation being the last thread leaving the current cohort:  
+  - The same post‑condition applies to `L_p` with its corresponding `qnode`.
+- The release operation is lock‑free: it completes in a finite number of atomic or non‑atomic steps without blocking.
+- All writes to shared variables other than the `status` release‑store are subject to the weak memory model; in particular, any store that is not paired with a release (e.g., stores with `memory_order_relaxed`) provides no cross‑thread visibility guarantee and may be reordered or delayed arbitrarily from the perspective of other threads.
+[POST_END]

@@ -1,0 +1,65 @@
+[POST_START]
+**Post-condition (natural language)**
+
+If the queue is observed to be empty (head equals tail and the head’s next pointer is NULL, as seen from a consistent snapshot), the function returns NULL, makes no change to the queue, and does not reclaim any node.
+
+Otherwise, the function dequeues the node immediately following the sentinel (the head’s successor). It reads the payload (`data`) from that node via a plain memory access, which races with any concurrent enqueuer’s plain store; because the preceding load of the `next` pointer is performed with `memory_order_relaxed`, no happens‑before relationship is established between the enqueuer’s data store and the dequeuer’s data load. The dequeuer then atomically advances the head pointer (using a sequentially‑consistent compare‑and‑swap) to skip the dequeued node. On success, the dequeued node becomes unreachable from the head. If a non‑NULL `reclaim` callback is supplied and the dequeued node is not the queue’s sentinel, the callback is invoked with that node and the opaque `arg` pointer, after which the node may no longer be accessed by the caller. The function returns the value that was read from the dequeued node’s `data` field (which, due to the relaxed next‑pointer load, may be stale, inconsistent, or otherwise not correspond to the value written by the enqueuer that linked the node). The head and tail fields are accessed with sequentially‑consistent loads and CAS operations, providing happens‑before ordering among all threads that manipulate the queue’s head and tail pointers, but this ordering does not extend to the node’s data field.
+
+If the head CAS fails, the function retries the entire operation, eventually either returning NULL (empty queue) or successfully dequeuing a node.
+
+---
+
+**Post-condition (formal logic)**
+
+Let the queue `q` have fields:
+
+- `head : _Atomic uintptr_t`  — a stamped pointer to a `uqueue_node_t`.
+- `tail : _Atomic uintptr_t`  — a stamped pointer to a `uqueue_node_t`.
+- `sentinel : uqueue_node_t`  — sentinel node.
+
+Each `uqueue_node_t` contains:
+
+- `next : _Atomic uintptr_t` — stamped pointer to the next node.
+- `data : void *` — plain (non‑atomic) pointer.
+
+Define a helper function `sp_decode(v) = (ptr(v), stamp(v))` where `ptr(v)` is the pointer portion and `stamp(v)` is the least significant 4 bits of `v`, extended to `uint8_t`. The operations `sp_get`, `sp_get_rlx`, `sp_cmpxchg` follow the semantics described in the contract, with the last returning `true` on successful exchange and updating `e_ptr`/`e_stamp` on failure.
+
+Let `old(H)` denote the value of `H` before the function call, and `new(H)` after its return. The function `uqueue_deq` has the signature `void *uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg)`, where `reclaim` may be NULL. The post‑condition is a disjunction covering all execution paths:
+
+---
+
+∃ consistent snapshot times `t1, t2` during execution such that:
+
+*Case A – empty queue (returns NULL):*
+- At time `t1`, the following sequence of loads occurred in order:
+  - `(first, f_stamp) = sp_get(&q->head)`  // seq_cst
+  - `(last, l_stamp) = sp_get(&q->tail)`   // seq_cst
+  - `(next, n_stamp) = sp_get_rlx(&first->next)`   // relaxed
+  - `(chk, chk_stamp) = sp_get(&q->head)`  // seq_cst
+- It holds that `first == chk ∧ f_stamp == chk_stamp` (the head did not change between the two reads).
+- Moreover, `first == last` (the queue appeared to contain only the sentinel) and `next == NULL` (the sentinel’s next field was NULL).
+- The function returns `NULL`, makes no modification to `q->head` or `q->tail`, and calls `reclaim` on no node.
+
+*Case B – successful dequeue (returns non‑NULL):*
+- There exists a node `n` (the dequeued node) reachable from the old head before the operation.
+- At some time `t1` the loads described in Case A were performed, with the following constraints:
+  - `first == chk ∧ f_stamp == chk_stamp` (consistent head snapshot).
+  - `first != last` (the queue was non‑empty).
+  - `next` is the value read from `first->next` (the relaxed load); it is non‑NULL and points to a node `m`.
+- After the load of `next`, the plain read `data = next->data` (i.e., `m->data`) is executed. **Because `next` was loaded with `memory_order_relaxed` and the store to `m->data` by the enqueuer is a plain write, there is no happens‑before between those two accesses. Consequently, the value of `data` is not guaranteed to be the one written by the enqueuer; under weak memory models it may be any value that could be observed without synchronisation.**
+- Subsequently, the function attempts a sequentially‑consistent compare‑and‑swap:
+  - `sp_cmpxchg(&q->head, first, f_stamp, next, (f_stamp+1) mod 16)` returns true.
+- The CAS advances `q->head` from `(first, f_stamp)` to `(next, (f_stamp+1) mod 16)`. This CAS synchronizes with any later sequentially‑consistent load of `q->head` that reads the new value, establishing happens‑before for other accesses (except the node data).
+- After the successful CAS, `n` (the node pointed to by `first`) is no longer reachable from `q->head`. If `reclaim != NULL ∧ first != &q->sentinel`, the function calls `reclaim(first, arg)`, and after this call the memory occupied by `*first` must not be accessed by the caller.
+- The function returns `data`.
+
+*Case C – retry leading to Case A or Case B:*
+- If the head snapshot is inconsistent, or the queue appears empty but `next != NULL` (another thread is in the middle of an enqueue), or the head CAS fails, the function repeats the entire loop. Eventually it terminates in Case A or Case B, and the corresponding post‑condition applies.
+
+---
+
+**Memory‑ordering summary (included in the post‑condition):**
+- Stores to `q->head` and `q->tail` performed by the dequeuer (via CAS or by enqueuers) are sequentially‑consistent and establish happens‑before with subsequent sequentially‑consistent loads of those fields by any thread.
+- Because the load of `first->next` uses `sp_get_rlx` (relaxed), there is **no** happens‑before edge from a concurrent enqueuer’s store to `first->next` (which updates the pointer and then plain‑stores the data) to the dequeuer’s load of that `next` pointer. Consequently, even though the dequeuer might read a non‑NULL `next`, the subsequent plain read of `next->data` may see an unsynchronized value; under the C/C++ memory model this is a data race with undefined behavior, and in any reasonable weak‑memory implementation the data is **not** guaranteed to be the value written by the enqueuer. A correct implementation would use a sequentially‑consistent or at least acquire load for `first->next` to prevent this.  
+- The dequeuer’s head CAS, being seq_cst, synchronizes with any prior seq_cst store to `q->head` (from a previous dequeuer) and with any enqueuer’s seq_cst operation that later reads the new head. However, this does not retrospectively order the plain data store.
+[POST_END]

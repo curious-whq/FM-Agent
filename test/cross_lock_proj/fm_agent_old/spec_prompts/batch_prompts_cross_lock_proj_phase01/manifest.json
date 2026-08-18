@@ -1,0 +1,19 @@
+{
+  "phase": 1,
+  "layers": "0",
+  "total_functions": 2,
+  "total_batches": 1,
+  "batches": [
+    {
+      "index": 0,
+      "file": "batch_000_layer0_extracted_b0.txt",
+      "layer": 0,
+      "is_cycle": false,
+      "num_functions": 2,
+      "functions": [
+        "fm_agent/extracted_functions/src/datastore-c/store_ab.c",
+        "fm_agent/extracted_functions/src/datastore-c/store_ba.c"
+      ]
+    }
+  ]
+}

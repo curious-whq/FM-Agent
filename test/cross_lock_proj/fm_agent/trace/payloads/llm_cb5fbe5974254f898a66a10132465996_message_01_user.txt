@@ -1,0 +1,56 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline void tspin_acquire(tspin_t *l)
+Line 2: {
+Line 3:     for (;;) {
+Line 4:         while (atomic_load_explicit(&l->state, memory_order_relaxed) == 1)
+Line 5:             ;
+Line 6:         if (atomic_exchange_explicit(&l->state, 1, memory_order_acquire) == 0)
+Line 7:             return;
+Line 8:     }
+Line 9: }
+```
+
+Condition A (what the code actually does):
+Natural language:
+The function `tspin_acquire` returns only after it has successfully acquired the spinlock `l`. At the point of return:
+- The atomic state variable `l->state` equals 1 (HELD) as a result of the atomic exchange operation.
+- The calling thread now has exclusive ownership of the lock; it is safe to enter the critical section.
+- The acquire memory order of the successful exchange synchronizes-with the most recent release store (by the previous lock holder) that transitioned `l->state` from 1 to 0. This establishes a "happens-before" relationship: all memory operations performed before that release in the releasing thread are now visible to the calling thread.
+- Because the store part of the atomic exchange (setting `l->state` to 1) is performed with relaxed ordering, the updated lock state might not be immediately visible to other threads; they may continue to see stale values until a subsequent release/acquire edge is established. However, the atomicity of the exchange guarantees that no other thread can observe a FREE state while this thread holds the lock.
+
+Formal logic (using C11 memory model concepts):
+Let `T` be the calling thread. Let `R` denote the atomic exchange operation `atomic_exchange_explicit(&l->state, 1, memory_order_acquire)` executed by `T`.
+- `R` reads the value 0 (FREE) and writes 1 (HELD). Thus, after `R`, the modification order at `l->state` includes the store of 1 by `T`.
+- `R` is an acquire read-modify-write. Its read part is an acquire operation. There exists a prior atomic store `S` (with `memory_order_release`) to `l->state` by some thread `U` (the previous lock holder) such that `S` precedes `R` in the modification order and `S` is the release store that set the state to 0. `S` synchronizes-with `R`.
+- Consequently, `S` is sequenced before the subsequent critical section of `U`, and all memory effects of `U` that are sequenced before `S` happen before any effects of `T` that are sequenced after `R`. In particular, all stores made by `U` inside the critical section are visible to `T`. 
+- No other thread can read `0` from `l->state` between `R`'s load and the next release by `T`. Mutual exclusion is preserved.
+- The store part of `R` (the writing of 1) is relaxed; therefore, other threads performing relaxed loads may not immediately observe the new value, but this does not compromise the aforementioned happens-before ordering for the acquiring thread.
+
+Condition B (what the specification requires):
+- The calling thread holds the lock: l->state == HELD and no other thread
+    concurrently observes l->state == HELD as a result of this acquisition.
+  - The atomic exchange that acquired the lock uses memory_order_acquire,
+    establishing a synchronizes-with edge with the most recent release of l.
+    All writes performed by the previous lock holder during its critical
+    section are visible to the calling thread.
+  - The function returns only after successfully acquiring the lock; it blocks
+    (spins) indefinitely while the lock is held by another thread.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free (the exchange operation is non-blocking and at least
+    one contending thread makes progress on every retry cycle)
+  Memory-ordering: the atomic_exchange_explicit on l->state with
+    memory_order_acquire synchronizes-with the prior release-store on l->state.
+    The relaxed-load loop is an optimistic probe that provides no ordering
+    guarantee between threads; correctness of mutual exclusion and visibility
+    of the prior critical section depends solely on the acquire exchange.
+  Atomicity: at most one thread observes the exchange returning 0 (FREE);
+    all other contenders observe 1 and retry. The transition FREE→HELD is
+    atomic and exclusive.
+  Shared-state: l->state (written by tspin_acquire and tspin_release, read
+    by all threads spinning in tspin_acquire)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

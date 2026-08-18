@@ -1,0 +1,45 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void bst_destroy(bst_t *t)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     node_free_all(t->head.child[1]);
+Line 5:     t->head.child[1] = NULL;
+Line 6: }
+```
+
+Condition A (what the code actually does):
+Post-condition (natural language):
+The function completes normally with no early return. The `bst_t` structure pointed to by `t` remains allocated and valid, but its tree is now empty: `t->head.child[1` is `NULL`. All `bst_node_t` nodes that were reachable from `t->head.child[1` at the moment of the call have been deallocated (freed). No other memory locations are modified, and no resources are leaked from the tree's nodes.
+
+Post-condition (formal logic):
+```
+// State predicates
+let S = {n | n was reachable from t->head.child[1] before the call}
+let t_old be the value of t at entry
+
+ensures:
+  t_old != NULL
+  ∧ t == t_old                          // t pointer unchanged
+  ∧ is_valid_bst_structure(t)           // t's structure is intact (e.g., head exists)
+  ∧ t->head.child[1] == NULL            // tree is now empty
+  ∧ ∀n ∈ S : freed(n)                  // all former tree nodes are freed
+  ∧ ∀p ∉ S ∪ {t} : *p == old(*p)       // no other memory modified
+  ∧ no_active_exceptions()
+```
+
+Condition B (what the specification requires):
+- Every heap-allocated bst_node_t that was reachable from t->head.child[1]
+    at entry is freed.
+  - t->head.child[1] is set to NULL.
+  - The head sentinel embedded in t (which is not heap-allocated) is not freed
+    and its key remains INT_MIN.
+
+Additional context:
+node_free_all(bst_node_t *node) -> void
+Pre-condition: node is either NULL or points to a valid bst_node_t.
+  Post-condition: All bst_node_t nodes in the subtree rooted at node are freed.
+    If node is NULL, the call returns immediately with no effect.
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

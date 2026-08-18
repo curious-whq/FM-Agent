@@ -1,0 +1,32 @@
+Programming language: C
+
+Pre-condition:
+- Neither lock_a nor lock_b is held by the calling thread.
+  - Both mutexes are in a valid (initialized, non-destroyed) state.
+
+Code block:
+```c
+Line 1: void store_ba(int b, int a) {
+Line 2:     pthread_mutex_lock(&lock_b);
+Line 3:     pthread_mutex_lock(&lock_a);
+Line 4:     value_b = b;
+Line 5:     value_a = a;
+Line 6:     pthread_mutex_unlock(&lock_a);
+Line 7:     pthread_mutex_unlock(&lock_b);
+Line 8: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-guarded (the function internally acquires lock_b and lock_a
+    to serialize access to the shared values)
+  Memory-ordering: pthread_mutex_lock provides acquire semantics;
+    pthread_mutex_unlock provides release semantics; all writes to value_b and
+    value_a within the critical section are visible to any thread that subsequently
+    acquires both locks
+  Atomicity: both value_b and value_a are updated as an indivisible pair with
+    respect to any other thread that acquires both locks before accessing either
+    shared variable
+  Shared-state: value_b (written), value_a (written), lock_b (acquired and released),
+    lock_a (acquired and released)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

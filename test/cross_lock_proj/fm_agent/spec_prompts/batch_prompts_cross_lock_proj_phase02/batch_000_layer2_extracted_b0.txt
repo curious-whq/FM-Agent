@@ -1,0 +1,98 @@
+You are generating behavioral specifications for Phase 2, Layer 2.
+
+Language: h. Spec comment style: `// [SPEC]`.
+
+Read fm_agent/spec_prompts/system_prompt.md FIRST for the mandatory spec format rules.
+Read: fm_agent/spec_prompts/domain_context/engine_overview.txt
+Read: fm_agent/spec_prompts/domain_context/phase_02_types.txt
+
+## KEY RULES
+- Describe WHAT the function guarantees, NOT HOW it implements it
+- Do NOT name internal helper calls, loop structure, or data layout decisions
+- Do NOT enumerate members of sets - describe the GOVERNING RULE
+- Specs describe INTENDED CORRECT behavior per the domain (see domain files)
+- ALL files below exist in fm_agent/extracted_functions/ - read and process each one
+
+## EARLIER-LAYER CALLER SPECS
+#### src::treeset_bst_fine-c::bst_init
+
+// [SPEC]
+// Unit: src/treeset_bst_fine-c/bst_init.c
+//
+// bst_init(bst_t *t) -> void
+//
+// Pre-condition:
+//   - t is a non-null pointer to an uninitialized bst_t.
+//   - No other thread is concurrently accessing *t.
+//
+// Post-condition:
+//   - t->head.key == INT_MIN (the sentinel key).
+//   - t->head.child[0] == NULL and t->head.child[1] == NULL (empty tree).
+//   - t->head.lock is initialized to the FREE state (lock.state == 0).
+//   - The tree contains no user-inserted nodes.
+// [SPEC]
+
+#### src::treeset_bst_fine-c::node_alloc
+
+// [SPEC]
+// Unit: src/treeset_bst_fine.c
+//
+// node_alloc(int key) -> bst_node_t *
+//
+// Pre-condition:
+//   - key is a valid int (key != INT_MIN, which is reserved for the sentinel).
+//
+// Post-condition:
+//   - Returns a pointer to a newly heap-allocated bst_node_t with the given key,
+//     both child pointers (child[0], child[1]) set to NULL, and its lock initialized
+//     to the FREE state.
+//   - Returns NULL if memory allocation fails.
+// [SPEC]
+
+## CALLEE EXPECTATIONS FROM CALLERS
+### What callers expect from src::treeset_bst_fine-h::tspin_init:
+#### According to src::treeset_bst_fine-c::bst_init:
+// tspin_init(tspin_t *lock) -> void
+//   Pre-condition: lock points to an uninitialized tspin_t.
+//   Post-condition: lock->state == 0 (FREE). The lock is ready for
+//     tspin_acquire / tspin_release operations.
+
+## FUNCTIONS (1 total - process ALL)
+### 1. fm_agent/extracted_functions/src/treeset_bst_fine-h/tspin_init.h
+  Earlier-layer callers: src::treeset_bst_fine-c::bst_init, src::treeset_bst_fine-c::node_alloc
+
+## SPEC FORMAT (prepend to file, preserving source code below)
+
+The exact format every specced file must start with:
+
+// [SPEC]
+// Unit: <file path relative to repo root>
+//
+// <FunctionName>(<params>) -> <ReturnType>
+//
+// Pre-condition:
+//   - ...
+//
+// Post-condition:
+//   - ...
+// [SPEC]
+
+// [INFO]
+// <callee_name>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [SPLIT]
+// <another_callee>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [INFO]
+
+If the function has no callees: '<comment> (no callees)' between the [INFO] markers.
+
+## PROCESS
+For each function:
+1. Read the extracted file
+2. Read caller expectations above - what do callers NEED from this function?
+3. Write a behavioral spec describing WHAT it guarantees (not HOW)
+4. Write the COMPLETE file with [SPEC] and [INFO] blocks prepended, then UNCHANGED source
+5. Use the Write tool to save the complete file

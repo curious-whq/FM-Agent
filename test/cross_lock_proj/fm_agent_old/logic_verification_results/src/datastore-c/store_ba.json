@@ -1,0 +1,23 @@
+{
+  "function": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/datastore-c/store_ba.c",
+  "verdict": "MATCH",
+  "gaps": null,
+  "model_checker": {
+    "genmc": {
+      "enabled": true,
+      "status": "error",
+      "source": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ba_genmc_harness.c",
+      "command": [
+        "/home/whq/Desktop/code_list/FM-Agent/tools/genmc/bin/genmc/genmc",
+        "-rc11",
+        "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ba_genmc_harness.c"
+      ],
+      "returncode": 5,
+      "elapsed_sec": 0.105,
+      "stdout": "GenMC v0.17.0 (LLVM 18.1.8)\nCopyright (C) 2024 MPI-SWS. All rights reserved.\n\n",
+      "stderr": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ba_genmc_harness.c:3:10: fatal error: 'src/datastore-c/store_ba.h' file not found\n    3 | #include \"src/datastore-c/store_ba.h\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~\n1 error generated.\n",
+      "summary": "GenMC exited with a non-zero status before producing a verification result.",
+      "reason": "synthesized_harness:error"
+    }
+  }
+}

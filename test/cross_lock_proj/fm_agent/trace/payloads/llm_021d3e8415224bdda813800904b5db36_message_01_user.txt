@@ -1,0 +1,24 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline uint8_t sp_stamp(uintptr_t v)
+Line 2: {
+Line 3:     return (uint8_t)(v & UQUEUE_STAMP_MASK);
+Line 4: }
+```
+
+Condition A (what the code actually does):
+The function `sp_stamp` returns the lower-order bits of `v` that correspond to the stamp component, as defined by `UQUEUE_STAMP_MASK`. Specifically, it computes the bitwise AND of `v` with `UQUEUE_STAMP_MASK`, truncates the result to `uint8_t`, and returns that value. The input `v` is not modified (pass-by-value), and the function has no side effects.
+
+**Formal logic:**
+
+\result == (uint8_t)(v & UQUEUE_STAMP_MASK)
+
+Condition B (what the specification requires):
+- Returns the lower UQUEUE_STAMP_BITS bits of v, i.e., (v & UQUEUE_STAMP_MASK), as a uint8_t
+  - The returned value is in the range [0, 15] inclusive, because UQUEUE_STAMP_MASK is 0x0F (4 bits)
+  - For any pointer ptr that is 16-byte aligned: if v == sp_encode(ptr, stamp) for some stamp in [0, 15], then sp_stamp(v) == stamp
+  - The function is a pure bitmask operation: it performs no side effects, reads no shared or global state, and its result depends only on the value of v
+
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

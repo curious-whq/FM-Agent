@@ -1,0 +1,37 @@
+[HARNESS_START]
+#include <pthread.h>
+#include <stdatomic.h>
+#include <assert.h>
+#include "src/treeset_bst_fine.h"
+
+/* Shared spinlock and counter protected by it */
+tspin_t lock;
+int shared_counter = 0;
+
+void *thread_func(void *arg) {
+    (void)arg;
+    tspin_acquire(&lock);
+    shared_counter++;          /* critical section */
+    tspin_release(&lock);
+    return NULL;
+}
+
+int main() {
+    pthread_t t1, t2;
+    
+    /* Initialize lock state to FREE (0) */
+    atomic_init(&lock.state, 0);
+    
+    /* Create two contending threads */
+    pthread_create(&t1, NULL, thread_func, NULL);
+    pthread_create(&t2, NULL, thread_func, NULL);
+    
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    
+    /* Both increments must have happened, proving correct mutual exclusion */
+    assert(shared_counter == 2);
+    
+    return 0;
+}
+[HARNESS_END]

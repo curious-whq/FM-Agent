@@ -1,0 +1,40 @@
+[HARNESS_START]
+#include <pthread.h>
+#include <assert.h>
+#include "src/datastore-c/store_ba.h"
+
+// Shared state definitions (match the contract)
+int value_b = 0;
+int value_a = 0;
+pthread_mutex_t lock_b = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t lock_a = PTHREAD_MUTEX_INITIALIZER;
+
+void *writer(void *arg) {
+    (void)arg;
+    store_ba(1, 1);
+    return NULL;
+}
+
+void *reader(void *arg) {
+    (void)arg;
+    // Acquire both locks before reading, as required by the atomicity contract
+    pthread_mutex_lock(&lock_b);
+    pthread_mutex_lock(&lock_a);
+    int vb = value_b;
+    int va = value_a;
+    // Both fields must reflect the writer's call or neither does
+    assert((vb == 1 && va == 1) || (vb == 0 && va == 0));
+    pthread_mutex_unlock(&lock_a);
+    pthread_mutex_unlock(&lock_b);
+    return NULL;
+}
+
+int main() {
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+[HARNESS_END]

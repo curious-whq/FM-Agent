@@ -1,0 +1,54 @@
+[HARNESS_START]
+```c
+#include <assert.h>
+#include <pthread.h>
+#include "src/datastore-c/store_ab.h"
+
+// Shared state according to the concurrency contract
+int value_a = 0;
+int value_b = 0;
+pthread_mutex_t lock_a = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t lock_b = PTHREAD_MUTEX_INITIALIZER;
+
+// The function under test (copied for self‑containment)
+void store_ab(int a, int b) {
+    pthread_mutex_lock(&lock_a);
+    pthread_mutex_lock(&lock_b);
+    value_a = a;
+    value_b = b;
+    pthread_mutex_unlock(&lock_b);
+    pthread_mutex_unlock(&lock_a);
+}
+
+// Writer thread: sets both values to the same new value
+void* writer(void* arg) {
+    (void)arg;
+    store_ab(1, 1);
+    return NULL;
+}
+
+// Reader thread: acquires both locks and then checks atomicity
+void* reader(void* arg) {
+    (void)arg;
+    pthread_mutex_lock(&lock_a);
+    pthread_mutex_lock(&lock_b);
+    int a = value_a;
+    int b = value_b;
+    pthread_mutex_unlock(&lock_b);
+    pthread_mutex_unlock(&lock_a);
+
+    // Both must be from the same writer call (both old or both new)
+    assert(a == b);
+    return NULL;
+}
+
+int main() {
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+```
+[HARNESS_END]

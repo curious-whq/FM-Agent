@@ -1,0 +1,108 @@
+PHASE 02 TYPES — Fine-Grained Locked BST Set
+================================================
+
+Module: treeset_bst_fine
+Source files: src/treeset_bst_fine.h, src/treeset_bst_fine.c
+Language: C (C11) with stdatomic.h
+
+TYPES
+-----
+
+  tspin_t:
+    typedef struct {
+        _Atomic int state;
+    } tspin_t;
+    state == 0  → lock is FREE (unheld)
+    state == 1  → lock is HELD (held by some thread)
+    A TTAS (test-and-test-and-set) spinlock. Atomic operations:
+    - tspin_acquire(t): atomic_exchange_explicit(&l->state, 1, memory_order_acquire)
+    - tspin_release(t): atomic_store_explicit(&l->state, 0, memory_order_relaxed)  [BUG — should be memory_order_release]
+
+  bst_node_t:
+    typedef struct bst_node_s {
+        int         key;         // The search key for this node
+        bst_node_t *child[2];   // child[0] = left (keys < key)
+                                 // child[1] = right (keys >= key)
+        tspin_t     lock;        // Per-node TTAS spinlock
+    } bst_node_t;
+
+  bst_t (tree handle):
+    typedef struct {
+        bst_node_t head;  // Sentinel root node with key = INT_MIN
+                           // Real tree lives in head.child[1]
+    } bst_t;
+
+ENTRY POINT FUNCTION SIGNATURES
+-------------------------------
+
+  void bst_init(bst_t *t);
+    Initializes the tree. Creates the head sentinel node with key = INT_MIN
+    and lock = FREE.
+
+  void bst_destroy(bst_t *t);
+    Recursively frees all dynamically allocated bst_node_t nodes except
+    the head sentinel (which is embedded in bst_t, not heap-allocated).
+
+  bool bst_add(bst_t *t, int key);
+    Inserts key into the tree. Returns true if key was added (was not
+    already present), false if key already existed.
+    Traverses with hand-over-hand locking. Allocates a new bst_node_t
+    on the heap via malloc for each insertion.
+
+  bool bst_remove(bst_t *t, int key);
+    Removes key from the tree. Returns true if key was found and removed,
+    false if key was not present.
+    Traverses with hand-over-hand locking. Frees the removed node with free().
+
+  bool bst_contains(bst_t *t, int key);
+    Searches for key in the tree. Returns true if present, false otherwise.
+    Traverses with hand-over-hand locking but does NOT modify the tree.
+    Does NOT allocate or free any memory.
+
+LOCKING PROTOCOL — HAND-OVER-HAND (LOCK COUPLING)
+-------------------------------------------------
+
+When traversing downward:
+  1. Acquire lock of the next child node.
+  2. Release lock of the current (parent) node.
+  → At every step, at least one lock is held, guaranteeing no thread
+    sees a partially modified tree.
+
+INVARIANTS
+----------
+
+  1. INT_MIN sentinel: head.key == INT_MIN. Callers MUST NOT insert INT_MIN.
+     All real keys satisfy key > INT_MIN.
+
+  2. BST ordering: For every node n with key k:
+       All keys in n->child[0] are < k.
+       All keys in n->child[1] are >= k.
+
+  3. Hand-over-hand invariant: During any traversal, a child node's lock is
+     acquired BEFORE its parent's lock is released. This ensures that at
+     no point does a thread hold zero locks while inside a critical section.
+
+  4. Publication barrier: When bst_add inserts a new node, it writes
+     parent->child[dir] = new_node while holding the parent lock. The
+     parent lock is then released via tspin_release. To make the new node
+     visible to the next acquirer, this release must use memory_order_release.
+     BUG: tspin_release uses memory_order_relaxed, which does NOT establish
+     a synchronizes-with edge with the next tspin_acquire (memory_order_acquire).
+
+  5. Two-child remove locking: For bst_remove with a two-child case, both
+     the target node and its in-order successor are locked simultaneously
+     (holding two locks at once) before performing the splice.
+
+  6. No orphan nodes: A removed node is unlinked from the tree BEFORE its
+     lock is released. No thread can observe a dangling reference.
+
+  7. Memory management: bst_add allocates nodes (malloc); bst_remove frees
+     them (free); bst_init and bst_destroy manage the tree lifecycle.
+
+ENCODING RULES
+--------------
+
+  key: Plain int. No encoding/decoding. INT_MIN is the reserved sentinel value.
+  child[0] = left (keys less than parent key).
+  child[1] = right (keys greater than or equal to parent key).
+  lock.state: 0 = FREE, 1 = HELD. Atomic exchange for acquire, atomic store for release.

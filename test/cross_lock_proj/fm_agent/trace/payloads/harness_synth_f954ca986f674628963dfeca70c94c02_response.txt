@@ -1,0 +1,36 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include "src/treeset_bst_fine.h" // defines tspin_t, tspin_acquire, tspin_release
+
+tspin_t lock;
+int shared_data = 0;
+
+void *thread_writer(void *arg) {
+    (void)arg;
+    tspin_acquire(&lock);
+    shared_data = 1;
+    tspin_release(&lock);
+    return NULL;
+}
+
+void *thread_reader(void *arg) {
+    (void)arg;
+    tspin_acquire(&lock);
+    int r = shared_data;
+    tspin_release(&lock);
+    assert(r == 1); // must observe the write if lock ordering is correct
+    return NULL;
+}
+
+int main() {
+    atomic_init(&lock.state, 0); // initialize lock to FREE
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, thread_writer, NULL);
+    pthread_create(&t2, NULL, thread_reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+[HARNESS_END]

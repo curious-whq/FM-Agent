@@ -1,0 +1,67 @@
+Programming language: C
+
+Pre-condition:
+- q is non-NULL and was previously initialized by uqueue_init
+  - node is non-NULL, 16-byte aligned, and is a caller-allocated node not currently linked into any queue
+  - node is distinct from q->sentinel and from all other live nodes in q
+
+Code block:
+```c
+Line 1: void uqueue_enq(uqueue_t *q, uqueue_node_t *node, void *data)
+Line 2: {
+Line 3:     assert(q && node);
+Line 4:     assert(((uintptr_t)node & UQUEUE_STAMP_MASK) == 0
+Line 5:            && "node must be stamp-aligned (128-byte)");
+Line 6:     node->data = data;
+Line 7:     uint8_t old_stamp;
+Line 8:     sp_get_rlx(&node->next, &old_stamp);
+Line 9:     atomic_store_explicit(&node->next,
+Line 10:                           sp_encode(NULL, old_stamp),
+Line 11:                           memory_order_seq_cst);
+Line 12:     for (;;) {
+Line 13:         uint8_t l_stamp, n_stamp, cur_stamp;
+Line 14:         uqueue_node_t *last = sp_get(&q->tail, &l_stamp);
+Line 15:         uqueue_node_t *next = sp_get(&last->next, &n_stamp);
+Line 16:         if (last != sp_get(&q->tail, &cur_stamp) || cur_stamp != l_stamp)
+Line 17:             continue;
+Line 18:         if (next == NULL) {
+Line 19:             if (sp_cmpxchg(&last->next, next, n_stamp,
+Line 20:                            node, (uint8_t)(n_stamp + 1))) {
+Line 21:                 sp_cmpxchg(&q->tail, last, l_stamp,
+Line 22:                            node, (uint8_t)(l_stamp + 1));
+Line 23:                 return;
+Line 24:             }
+Line 25:         } else {
+Line 26:             sp_cmpxchg(&q->tail, last, l_stamp,
+Line 27:                        next, (uint8_t)(l_stamp + 1));
+Line 28:         }
+Line 29:     }
+Line 30: }
+```
+
+Additional context:
+sp_get(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion of the stamped value and writes the stamp portion to *stamp_out; the load uses seq_cst ordering and synchronizes-with all prior seq_cst stores to *a
+
+sp_get_rlx(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion and stamp portion (same extraction as sp_get) but with relaxed memory ordering; provides no inter-thread happens-before guarantees
+
+sp_cmpxchg(stamped_ptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) -> bool
+Pre-condition: a points to a valid _Atomic uintptr_t; e_ptr is 16-byte aligned; n_ptr is 16-byte aligned or NULL; both stamps are in [0, 15]
+  Post-condition: atomically compares the value at *a with sp_encode(e_ptr, e_stamp); on match, stores sp_encode(n_ptr, n_stamp) and returns true; on mismatch, updates the caller-visible e_ptr/e_stamp to the current value at *a and returns false. Both success and failure use seq_cst ordering.
+
+sp_encode(void *ptr, uint8_t stamp) -> uintptr_t
+Pre-condition: ptr is 16-byte aligned (lower 4 bits zero); stamp is in [0, 15]
+  Post-condition: returns (uintptr_t)ptr | (uintptr_t)stamp; the lower 4 bits encode the stamp and the upper bits encode the aligned pointer address
+
+atomic_store_explicit(_Atomic uintptr_t *a, uintptr_t v, memory_order_seq_cst) -> void
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: atomically stores v to *a with seq_cst ordering; synchronizes-with all subsequent seq_cst loads from *a by any thread
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the seq_cst CAS on last->next synchronizes-with any seq_cst load of that same stamped pointer in another thread, establishing a happens-before edge that guarantees the data store is visible to the consumer. The relaxed load of last->next is an optimistic peek whose correctness is guarded by the subsequent CAS; it provides no inter-thread ordering on its own. The tail CAS also uses seq_cst for consistent snapshot ordering across threads.
+  Atomicity: a concurrent dequeuer either observes node fully linked (next pointer set, data written) or does not observe node at all; no thread observes a partially linked node
+  Shared-state: q->head (consumers read), q->tail (producers read and CAS-write, consumers read), each node's ->next (producers CAS-write, consumers read), each node's ->data (producer plain-writes, consumer reads)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

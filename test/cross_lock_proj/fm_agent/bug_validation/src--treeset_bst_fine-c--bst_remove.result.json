@@ -1,0 +1,12 @@
+{
+  "id": "src--treeset_bst_fine-c--bst_remove",
+  "source_file": "src/treeset_bst_fine.c",
+  "function_name": "bst_remove",
+  "confirmation_status": "confirmed",
+  "attempts": "1",
+  "probe_script": "fm_agent/bug_validation/_probe_src--treeset_bst_fine-c--bst_remove.c",
+  "detail_file": "fm_agent/bug_validation/src--treeset_bst_fine-c--bst_remove.md",
+  "probe_stdout": "Error: Non-atomic race! Event (1, 26) [Wna at treeset_bst_fine.c:179 - parent->child[d] = child] conflicts with event (2, 16) [Rna at treeset_bst_fine.c:117 - curr->child[d]] in graph. The relaxed tspin_release fails to establish a synchronizes-with edge with the subsequent tspin_acquire, allowing a concurrent bst_contains to read a stale child pointer.",
+  "trigger_summary": "Concurrent bst_remove and bst_contains race on a non-atomic child pointer because tspin_release uses memory_order_relaxed instead of memory_order_release, failing to publish the unlinking update to the next lock acquirer.",
+  "genmc_trace": "GenMC v0.17.0 (LLVM 18.1.8) detected a non-atomic race under RC11: Event (1, 26) [Thread 1/thread_remove] writes parent->child[d] at treeset_bst_fine.c:179; Event (2, 16) [Thread 2/thread_contains] reads curr->child[d] at treeset_bst_fine.c:117. These events conflict because tspin_release (treeset_bst_fine.h:57) uses memory_order_relaxed, which does not create a synchronizes-with relationship with the memory_order_acquire in tspin_acquire (treeset_bst_fine.h:34). This allows the concurrent reader to observe a stale (pre-removal) child pointer, violating the atomicity invariant."
+}

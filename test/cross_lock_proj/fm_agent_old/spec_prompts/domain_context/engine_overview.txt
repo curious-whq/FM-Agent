@@ -1,0 +1,27 @@
+## Architecture
+
+This is a minimal C program demonstrating a classic cross-lock (lock-ordering deadlock) pattern using POSIX threads (pthreads). The system consists of a single module (`datastore`) that manages two shared integer variables (`value_a`, `value_b`) protected by two mutexes (`lock_a`, `lock_b`).
+
+There is a single pipeline phase:
+1. **Shared Data Store** — Two store functions (`store_ab`, `store_ba`) write both shared values atomically, but acquire the two mutexes in opposite orders. This constitutes the entire data pipeline.
+
+## Data Flow
+
+- `store_ab(int a, int b)`: Locks `lock_a`, then `lock_b`. Writes `value_a = a` and `value_b = b`. Unlocks in reverse order.
+- `store_ba(int b, int a)`: Locks `lock_b`, then `lock_a`. Writes `value_b = b` and `value_a = a`. Unlocks in reverse order.
+
+Both functions atomically update both shared values, but the opposite lock acquisition order creates a deadlock risk when both functions execute concurrently.
+
+## Encoding Conventions
+
+- All values are plain C `int` types. No scaled integers, date offsets, dictionary codes, or string layouts.
+- Mutexes are statically initialized with `PTHREAD_MUTEX_INITIALIZER`.
+- Shared values default to `0`.
+
+## Key Invariants
+
+- After either store function completes, both `value_a` and `value_b` hold the most recently stored values for their respective fields.
+- Each store function acquires exactly two locks and must release both before returning.
+- Lock acquisition order differs between the two functions (`store_ab`: a→b; `store_ba`: b→a), which is the root cause of the cross-lock deadlock hazard.
+- No function may return while holding any mutex.
+- The mutexes are never destroyed — they are statically initialized and persist for the program lifetime.

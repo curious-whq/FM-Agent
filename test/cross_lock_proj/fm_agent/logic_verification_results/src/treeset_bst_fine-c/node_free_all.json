@@ -1,0 +1,19 @@
+{
+  "function": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/treeset_bst_fine-c/node_free_all.c",
+  "verdict": "MATCH",
+  "gaps": null,
+  "model_checker": {
+    "genmc": {
+      "enabled": true,
+      "status": "skipped",
+      "source": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/treeset_bst_fine-c/node_free_all.c",
+      "command": [],
+      "returncode": null,
+      "elapsed_sec": null,
+      "stdout": "",
+      "stderr": "",
+      "summary": "GenMC skipped: no_concurrency_markers",
+      "reason": "no_concurrency_markers"
+    }
+  }
+}

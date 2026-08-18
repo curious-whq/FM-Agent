@@ -1,0 +1,36 @@
+Programming language: C
+
+Pre-condition:
+- lock_a and lock_b are statically initialized, non-recursive pthread mutexes.
+  - Neither lock_a nor lock_b is held by the calling thread on entry.
+  - a and b are any int values in the valid range.
+
+Code block:
+```c
+Line 1: void store_ab(int a, int b) {
+Line 2:     pthread_mutex_lock(&lock_a);
+Line 3:     pthread_mutex_lock(&lock_b);
+Line 4:     value_a = a;
+Line 5:     value_b = b;
+Line 6:     pthread_mutex_unlock(&lock_b);
+Line 7:     pthread_mutex_unlock(&lock_a);
+Line 8: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-guarded — mutual exclusion is provided internally via
+    pthread_mutex_lock on lock_a and lock_b before the shared writes.
+  Memory-ordering: pthread_mutex_lock provides acquire semantics and
+    pthread_mutex_unlock provides release semantics. The unlock in thread T1
+    synchronizes-with a subsequent lock on the same mutex in thread T2,
+    guaranteeing that T2 sees T1's writes to value_a and value_b.
+  Atomicity: value_a and value_b are updated as an atomic pair — under
+    two-phase locking, both globals are written before either lock is released,
+    so a concurrent observer holding at least one of the same locks sees either
+    neither write or both writes.
+  Shared-state: lock_a (mutex, acquired and released by store_ab and store_ba),
+    lock_b (mutex, acquired and released by store_ab and store_ba),
+    value_a (written by store_ab and store_ba, not read),
+    value_b (written by store_ab and store_ba, not read).
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

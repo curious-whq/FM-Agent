@@ -1,0 +1,25 @@
+{
+  "stage": "Stage 1 Round 2 - Real-source GenMC path",
+  "files": [
+    "STAGE1_ROUND2_README.md",
+    "src/concurrency/__init__.py",
+    "src/concurrency/genmc_backend.py",
+    "src/concurrency/real_source.py",
+    "src/concurrency/runner.py",
+    "src/concurrency/verdict.py",
+    "test/concurrency/__init__.py",
+    "test/concurrency/fixtures/real_source_buggy/counter.c",
+    "test/concurrency/fixtures/real_source_buggy/harness.c",
+    "test/concurrency/fixtures/real_source_safe/counter.c",
+    "test/concurrency/fixtures/real_source_safe/harness.c",
+    "test/concurrency/test_genmc_backend.py",
+    "test/concurrency/test_real_source.py",
+    "test/concurrency/test_real_source_integration.py",
+    "test/concurrency/test_runner.py",
+    "test/concurrency/test_verdict.py"
+  ],
+  "compileall_passed": true,
+  "tests_passed": true,
+  "test_stdout": "",
+  "test_stderr": "Spreadsheet runtime warmup failed during python startup\nTraceback (most recent call last):\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/patches/warm_spreadsheet_runtime_on_startup.py\", line 26, in warm_spreadsheet_runtime_on_startup\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/spreadsheet_warmup.py\", line 785, in warm_spreadsheet_runtime\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/spreadsheet_warmup.py\", line 720, in _warm_feature_flows\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/spreadsheet_warmup.py\", line 704, in _warm_collaboration_flows\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/generated/interface/models.py\", line 32317, in hydrate_crdt_from_proto\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/rpc/remote.py\", line 749, in __call__\n  File \"/tmp/tmp.L2TH2Y5coc/artifact_tool_v2-2.8.22/artifact_tool/rpc/client.py\", line 150, in call\nartifact_tool.rpc.client.RemoteError: hydrateCrdtFromProto requires an empty collaborative document.\ntest_explicit_success_is_safe (test_genmc_backend.GenMCBackendTests.test_explicit_success_is_safe) ... ok\ntest_missing_genmc_is_unavailable (test_genmc_backend.GenMCBackendTests.test_missing_genmc_is_unavailable) ... ok\ntest_nonzero_unknown_output_is_error (test_genmc_backend.GenMCBackendTests.test_nonzero_unknown_output_is_error) ... ok\ntest_violation_marker_wins (test_genmc_backend.GenMCBackendTests.test_violation_marker_wins) ... ok\ntest_zero_exit_without_success_marker_is_unknown (test_genmc_backend.GenMCBackendTests.test_zero_exit_without_success_marker_is_unknown) ... ok\ntest_closed_safe_bitcode_becomes_bounded_safe (test_real_source.RealSourceRunnerTests.test_closed_safe_bitcode_becomes_bounded_safe) ... ok\ntest_closed_violation_becomes_source_violation (test_real_source.RealSourceRunnerTests.test_closed_violation_becomes_source_violation) ... ok\ntest_missing_llvm_tool_is_inconclusive (test_real_source.RealSourceRunnerTests.test_missing_llvm_tool_is_inconclusive) ... ok\ntest_unresolved_project_symbol_stops_before_genmc (test_real_source.RealSourceRunnerTests.test_unresolved_project_symbol_stops_before_genmc) ... ok\ntest_verifier_runtime_symbols_are_not_project_unresolved (test_real_source.RealSourceRunnerTests.test_verifier_runtime_symbols_are_not_project_unresolved) ... ok\ntest_safe_and_buggy_real_source_cases (test_real_source_integration.RealSourceIntegrationTests.test_safe_and_buggy_real_source_cases) ... skipped 'requires clang, llvm-link, llvm-nm, and GenMC'\ntest_model_violation_cannot_be_promoted (test_runner.RunnerTrustBoundaryTests.test_model_violation_cannot_be_promoted) ... ok\ntest_real_source_violation_with_provenance_is_trusted (test_runner.RunnerTrustBoundaryTests.test_real_source_violation_with_provenance_is_trusted) ... ok\ntest_unresolved_symbols_force_inconclusive (test_runner.RunnerTrustBoundaryTests.test_unresolved_symbols_force_inconclusive) ... ok\ntest_model_violation_never_becomes_source_violation (test_verdict.VerdictPolicyTests.test_model_violation_never_becomes_source_violation) ... ok\ntest_real_source_safe_is_bounded_safe (test_verdict.VerdictPolicyTests.test_real_source_safe_is_bounded_safe) ... ok\ntest_real_source_violation_is_source_violation (test_verdict.VerdictPolicyTests.test_real_source_violation_is_source_violation) ... ok\n\n----------------------------------------------------------------------\nRan 17 tests in 0.006s\n\nOK (skipped=1)\n"
+}

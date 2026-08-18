@@ -1,0 +1,48 @@
+[HARNESS_START]
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdalign.h>
+#include "src/unbounded_queue.c"
+
+/* Shared state */
+_Alignas(128) uqueue_node_t node;
+uqueue_t q;
+uqueue_node_t *target_node = &node;
+int dummy_data = 42;
+void *data_ptr = &dummy_data;
+
+/* Writer: enqueue a single node */
+void* writer(void *arg) {
+    (void)arg;
+    uqueue_enq(&q, target_node, data_ptr);
+    return NULL;
+}
+
+/* Reader: traverse the queue once, checking the enqueued node if seen */
+void* reader(void *arg) {
+    (void)arg;
+    uint8_t stamp;
+    uqueue_node_t *cur = sp_get(&q.head, &stamp);
+    while (cur != NULL) {
+        uqueue_node_t *next = sp_get(&cur->next, &stamp);
+        if (next == target_node) {
+            /* A concurrent dequeuer observing the node must see its data already set */
+            assert(next->data == data_ptr);
+        }
+        cur = next;
+    }
+    return NULL;
+}
+
+int main() {
+    uqueue_init(&q);
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+[HARNESS_END]

@@ -1,0 +1,27 @@
+[CHECK_START]
+Yes. The code uses `tspin_release` with `memory_order_relaxed` for all lock releases after modifying shared tree pointers (e.g., `parent->child[d]`, `curr->key`, etc.). The specification (Condition B) demands that the `tspin_release` following the unlinking of a removed node must provide `memory_order_release` to publish the modification to the next acquirer. Because relaxed ordering does not establish a happens‑before edge, a concurrent lookup can observe an incomplete or stale view of the tree, violating the required atomicity (“fully present or fully absent” guarantee).
+
+**Concrete counterexample (leaf removal + concurrent lookup):**
+
+1. **Initial tree:** `t->head (INT_MIN) → 5 → {3, 8}`. Key `3` is a leaf, left child of `5`.
+2. **Thread A** calls `bst_remove(t, 3)`.
+   - Acquires `5`'s lock (`parent`), sees `curr = 3`, acquires `3`'s lock, finds `left == NULL && right == NULL`.
+   - At **Line 26:** `parent->child[d] = child;` → sets `5->child[0] = NULL`.
+   - At **Line 27–28:** `tspin_release(&curr->lock); tspin_release(&parent->lock);` — **both are relaxed**.
+   - At **Line 29:** `free(curr);` — node `3` is deallocated.
+   - Return `true`.
+3. **Thread B** concurrently calls `bst_contains(t, 1)` (or any lookup that would traverse to `3`).
+   - Acquires head lock, then moves to `5`'s lock. After Thread A releases `parent->lock`, Thread B acquires it.
+   - Because the store to `5->child[0]` was not released with release semantics, Thread B may **load the old pointer value** pointing to the freed node `3`.
+   - Thread B then attempts `tspin_acquire(&curr->lock)` on line 15 (where `curr` is the now‑freed node), accessing deallocated memory → **undefined behaviour**, and certainly not a fully absent view.
+   - This breaks the specification that “another thread either observes the key as fully present … or fully absent, never a partially spliced tree”.
+[CHECK_END]
+
+[STMT_START]
+Line 27:             tspin_release(&curr->lock);
+Line 28:             tspin_release(&parent->lock);
+[STMT_END]
+
+[REASON_START]
+These two `tspin_release` calls (and all other releases after pointer/key updates in the function) use `memory_order_relaxed`. The specification (Condition B) explicitly requires that the release following the unlinking of a removed node must provide `memory_order_release` to establish synchronizes‑with the next acquirer. Without a release/acquire pair, a concurrent thread can observe stale pointers to freed nodes, leading to use‑after‑free and a loss of the tree’s logical atomicity. The concrete interleaving above demonstrates this violation: after the leaf node is unlinked and freed, a subsequent lookup may still read the old child pointer and dereference dangling memory.
+[REASON_END]

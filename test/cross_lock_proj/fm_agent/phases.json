@@ -1,0 +1,72 @@
+{
+  "project": "cross_lock_proj",
+  "languages": [
+    "c"
+  ],
+  "file_extensions": [
+    "c",
+    "h"
+  ],
+  "phases": [
+    {
+      "phase": 1,
+      "name": "Shared Data Store with Cross-Lock Mutexes",
+      "description": "Two functions that store integer pairs under two pthread mutexes acquired in opposite order, creating a classic cross-lock deadlock.",
+      "modules": [
+        {
+          "name": "datastore",
+          "source_files": [
+            "src/datastore.h",
+            "src/datastore.c"
+          ]
+        }
+      ],
+      "depends_on_phases": []
+    },
+    {
+      "phase": 2,
+      "name": "Fine-Grained Locked BST Set",
+      "description": "Thread-safe binary search tree set using per-node TTAS spinlocks with hand-over-hand lock coupling for add, remove, and contains operations.",
+      "modules": [
+        {
+          "name": "treeset_bst_fine",
+          "source_files": [
+            "src/treeset_bst_fine.h",
+            "src/treeset_bst_fine.c"
+          ]
+        }
+      ],
+      "depends_on_phases": []
+    },
+    {
+      "phase": 3,
+      "name": "Hierarchical MCS Lock",
+      "description": "NUMA-aware hierarchical MCS queued lock with recursive cohort logic, where threads at the same NUMA level form cohorts and the lock passes locally until a threshold is exhausted.",
+      "modules": [
+        {
+          "name": "hmcslock",
+          "source_files": [
+            "src/hmcslock.h",
+            "src/hmcslock.c"
+          ]
+        }
+      ],
+      "depends_on_phases": []
+    },
+    {
+      "phase": 4,
+      "name": "Unbounded Lock-Free MPMC Queue",
+      "description": "Unbounded lock-free multi-producer multi-consumer queue based on the Michael-Scott algorithm with stamp-based ABA prevention on node pointers.",
+      "modules": [
+        {
+          "name": "unbounded_queue",
+          "source_files": [
+            "src/unbounded_queue.h",
+            "src/unbounded_queue.c"
+          ]
+        }
+      ],
+      "depends_on_phases": []
+    }
+  ]
+}

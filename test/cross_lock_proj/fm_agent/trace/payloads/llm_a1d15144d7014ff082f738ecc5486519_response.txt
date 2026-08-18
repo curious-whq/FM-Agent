@@ -1,0 +1,34 @@
+[POST_START]
+**Natural language post-condition:**
+
+After `sp_cmpxchg` returns:
+
+- If the return value is `true`, then at the point of the atomic compare-and-exchange the value of `*a` was exactly `sp_encode(exp_ptr, exp_stamp)`.  The CAS atomically wrote `sp_encode(new_ptr, new_stamp)` into `*a`.  This store is performed with `memory_order_seq_cst` ordering: it participates in the single total order over all `seq_cst` operations on `*a`, synchronizes with all subsequent `seq_cst` loads of `*a`, and thus becomes visible to those loads.
+
+- If the return value is `false`, then `*a` was not equal to `sp_encode(exp_ptr, exp_stamp)`; the CAS did not modify `*a`.  The load performed by the failed CAS is a `memory_order_seq_cst` load — it observes a value stored by some earlier `seq_cst` store (in the total order) and leaves `*a` unchanged.  The caller’s supplied `exp_ptr` and `exp_stamp` remain unmodified; the actual value of `*a` is not returned.
+
+In both cases the operation is indivisible: no other thread can write to `*a` between the compare and the exchange.
+
+**Formal logic post-condition:**
+
+Define  
+`exp_val ≡ sp_encode(exp_ptr, exp_stamp)`  
+`new_val ≡ sp_encode(new_ptr, new_stamp)`  
+Let `ret` be the function’s return value.
+
+```
+( ret = true )  ⇒
+    ( old(*a) = exp_val  ∧  *a = new_val  ∧
+      the store to *a is a memory_order_seq_cst release,
+      synchronizing with any subsequent memory_order_seq_cst load of *a
+      that reads new_val or a later value )
+
+( ret = false ) ⇒
+    ( old(*a) ≠ exp_val  ∧  *a = old(*a)  ∧
+      the load of *a during the failed CAS is memory_order_seq_cst,
+      reading the value written by the last seq_cst store to *a that
+      precedes it in the seq_cst total order )
+```
+Here `old(*a)` denotes the value of `*a` immediately before the atomic CAS at line 7.  
+All statements about the memory order follow the C11 memory model: `memory_order_seq_cst` provides a single total order over all such operations on `*a`, and a successful CAS forms a release-acquire chain with subsequent seq_cst loads.
+[POST_END]

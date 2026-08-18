@@ -1,0 +1,29 @@
+{
+  "phase": 4,
+  "layers": "2",
+  "total_functions": 3,
+  "total_batches": 2,
+  "batches": [
+    {
+      "index": 0,
+      "file": "batch_000_layer2_extracted_b0.txt",
+      "layer": 2,
+      "is_cycle": false,
+      "num_functions": 2,
+      "functions": [
+        "fm_agent/extracted_functions/src/unbounded_queue-h/sp_addr.h",
+        "fm_agent/extracted_functions/src/unbounded_queue-h/sp_encode.h"
+      ]
+    },
+    {
+      "index": 1,
+      "file": "batch_001_layer2_extracted_b1.txt",
+      "layer": 2,
+      "is_cycle": false,
+      "num_functions": 1,
+      "functions": [
+        "fm_agent/extracted_functions/src/unbounded_queue-h/sp_stamp.h"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[CHECK_START]
+Yes, there is a concrete violation. The specification requires that when the key is not already present, a new leaf node is inserted and the function returns true. The code does not check whether `node_alloc` succeeds; if `node_alloc` returns `NULL` (e.g., memory exhaustion), the code stores `NULL` into `parent->child[d]`, releases the lock, and returns `true`. No node is actually inserted, but the function falsely indicates success, which directly contradicts the specification.
+[CHECK_END]
+
+[STMT_START]Line 11:             bst_node_t *n = node_alloc(key);
+Line 12:             parent->child[d] = n;       
+Line 13:             tspin_release(&parent->lock); 
+Line 14:             return true;[STMT_END]
+
+[REASON_START]
+Consider a tree containing only the sentinel head (key INT_MIN). Call `bst_add(t, 5)` when `node_alloc` fails and returns `NULL`. The code reaches lines 11–14: `n` is `NULL`, `parent->child[1]` becomes `NULL`, the lock is released, and `true` is returned. The tree remains unchanged (`K_post = K_pre`), yet the return value signals that the key was inserted. This violates the specification’s requirement that a return of `true` implies a new node with the given key has been added to the tree.
+[REASON_END]

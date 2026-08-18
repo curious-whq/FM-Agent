@@ -1,0 +1,11 @@
+{
+  "id": "src--treeset_bst_fine-c--bst_add",
+  "source_file": "fm_agent/extracted_functions/src/treeset_bst_fine-c/bst_add.c",
+  "function_name": "bst_add",
+  "confirmation_status": "confirmed",
+  "attempts": 1,
+  "probe_script": "fm_agent/bug_validation/_probe_src--treeset_bst_fine-c--bst_add.c",
+  "detail_file": "fm_agent/bug_validation/src--treeset_bst_fine-c--bst_add.md",
+  "probe_stdout": "CONFIRMED — bst_add returned true but no node was inserted (allocation failure not handled)\\n  result=1, node_added=0, empty_before=1",
+  "trigger_summary": "Call bst_add when node_alloc returns NULL: bst_add returns true but no node is inserted, violating the spec that true implies a new node was added."
+}

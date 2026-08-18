@@ -1,0 +1,16 @@
+[CHECK_START] Yes, there is a concrete violation. The code does not implement the specification’s requirement for the failure case. On a CAS failure, the specification demands that the pointer part of the actual value be written into `*exp_ptr` and the stamp part into `*exp_stamp`. The actual code does not perform these writes; it only updates the local variable `exp` and then ignores it. Thus the post-condition of the code is weaker: it leaves the caller’s `exp_ptr` and `exp_stamp` unchanged. A concrete counterexample: assume `a` points to an atomic uintptr_t whose current value is `sp_encode(0x100, 5)`. Call `sp_cmpxchg(a, (void*)0x200, 3, ...)`. The CAS fails (expected != actual). The specification requires that after `false` is returned, the pointed-to expected value should be updated to contain pointer `0x100` and stamp `5`. But the code returns `false` with the original arguments `(void*)0x200, 3` unchanged. This directly violates the specification. [CHECK_END]
+
+[STMT_START]
+Line 1: static inline bool sp_cmpxchg(stamped_ptr_t *a,
+Line 2:                         void *exp_ptr, uint8_t exp_stamp,
+Line 3:                         void *new_ptr, uint8_t new_stamp)
+Line 4: {
+Line 5:     uintptr_t exp = sp_encode(exp_ptr, exp_stamp);
+Line 6:     uintptr_t val = sp_encode(new_ptr, new_stamp);
+Line 7:     return atomic_compare_exchange_strong_explicit(
+Line 8:         a, &exp, val, memory_order_seq_cst, memory_order_seq_cst);
+Line 9: }
+[STMT_END]
+
+[REASON_START]
+The specification requires that when the CAS fails (the current value of `*a` does not equal `sp_encode(exp_ptr, exp_stamp)`), the function must write the pointer portion of the actual `*a` into `*exp_ptr` and the stamp portion into `*exp_stamp`, then return `false`. The implementation only performs the CAS and discards the actual value stored in the local `exp` variable. It never writes anything to the caller’s locations that `exp_ptr` points to or that `exp_stamp` would point to. Therefore, the on-failure updates mandated by the specification are absent. A concrete counterexample exists: whenever the CAS fails, the returned `false` is not accompanied by the required updates, making the behavior deviate from the specification. [REASON_END]

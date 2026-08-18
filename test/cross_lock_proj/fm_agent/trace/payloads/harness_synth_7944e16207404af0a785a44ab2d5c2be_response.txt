@@ -1,0 +1,144 @@
+[HARNESS_START]
+```c
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <assert.h>
+#include <pthread.h>
+#include <limits.h>
+
+/*
+ * Minimal harness to exercise the memory-ordering bug in bst_add():
+ *   tspin_release uses memory_order_relaxed instead of release,
+ *   so a new node might not be visible to a concurrent find().
+ */
+
+/* ------------------------------------------------------------
+ * Lock definitions (buggy: release uses relaxed ordering)
+ * ------------------------------------------------------------ */
+typedef atomic_int tspin_t;
+
+void tspin_acquire(tspin_t *l) {
+    int expected = 0;
+    while (1) {
+        int state = atomic_load_explicit(l, memory_order_acquire);
+        if (state == 0) {
+            if (atomic_compare_exchange_strong_explicit(l, &state, 1,
+                    memory_order_acquire, memory_order_acquire))
+                break;
+        }
+    }
+}
+
+void tspin_release(tspin_t *l) {
+    /* BUG: relaxed store – should be memory_order_release */
+    atomic_store_explicit(l, 0, memory_order_relaxed);
+}
+
+/* ------------------------------------------------------------
+ * BST node and tree types
+ * ------------------------------------------------------------ */
+typedef struct bst_node {
+    int            key;
+    struct bst_node *child[2];
+    tspin_t        lock;
+} bst_node_t;
+
+typedef struct {
+    bst_node_t head;
+} bst_t;
+
+/* ------------------------------------------------------------
+ * Node allocator (matches contract)
+ * ------------------------------------------------------------ */
+bst_node_t *node_alloc(int key) {
+    bst_node_t *n = (bst_node_t *)malloc(sizeof(bst_node_t));
+    if (!n) return NULL;
+    n->key = key;
+    n->child[0] = n->child[1] = NULL;
+    atomic_init(&n->lock, 0);
+    return n;
+}
+
+/* ------------------------------------------------------------
+ * Function under test – included from the project source file
+ * ------------------------------------------------------------ */
+#include "src/treeset_bst_fine.c"
+
+/* ------------------------------------------------------------
+ * Finder: uses the same hand-over-hand lock coupling,
+ *         expecting to see an inserted key that should be visible.
+ * ------------------------------------------------------------ */
+bool find(bst_t *t, int key) {
+    bst_node_t *parent = &t->head;
+    tspin_acquire(&parent->lock);
+
+    for (;;) {
+        int d = (key > parent->key) ? 1 : 0;
+        bst_node_t *curr = parent->child[d];
+
+        if (curr == NULL) {
+            tspin_release(&parent->lock);
+            return false;
+        }
+        if (curr->key == key) {
+            tspin_release(&parent->lock);
+            return true;
+        }
+
+        /* hand over to child */
+        tspin_acquire(&curr->lock);
+        tspin_release(&parent->lock);
+        parent = curr;
+    }
+}
+
+/* ------------------------------------------------------------
+ * Shared state and thread functions
+ * ------------------------------------------------------------ */
+bst_t             tree;
+_Atomic bool      inserted = false;
+_Atomic bool      found    = false;
+
+void *thread_insert(void *arg) {
+    (void)arg;
+    bool res = bst_add(&tree, 2);
+    if (res) {
+        atomic_store_explicit(&inserted, true, memory_order_release);
+    }
+    return NULL;
+}
+
+void *thread_find(void *arg) {
+    (void)arg;
+    bool f = find(&tree, 2);
+    if (f) {
+        atomic_store_explicit(&found, true, memory_order_release);
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------
+ * Main: initialise tree, spawn two threads, check visibility
+ * ------------------------------------------------------------ */
+int main(void) {
+    /* Initialise head sentinel */
+    tree.head.key     = INT_MIN;
+    tree.head.child[0] = tree.head.child[1] = NULL;
+    atomic_init(&tree.head.lock, 0);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, thread_insert, NULL);
+    pthread_create(&t2, NULL, thread_find, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    /* If the insertion happened (it always does), the find must see the key. */
+    if (atomic_load_explicit(&inserted, memory_order_acquire)) {
+        assert(atomic_load_explicit(&found, memory_order_acquire) == true);
+    }
+
+    return 0;
+}
+```
+[HARNESS_END]

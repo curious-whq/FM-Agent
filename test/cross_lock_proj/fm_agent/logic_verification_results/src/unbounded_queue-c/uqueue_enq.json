@@ -1,0 +1,23 @@
+{
+  "function": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/unbounded_queue-c/uqueue_enq.c",
+  "verdict": "MATCH",
+  "gaps": null,
+  "model_checker": {
+    "genmc": {
+      "enabled": true,
+      "status": "error",
+      "source": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_uqueue_enq_genmc_harness.c",
+      "command": [
+        "/home/whq/Desktop/code_list/FM-Agent/tools/genmc/bin/genmc/genmc",
+        "-rc11",
+        "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_uqueue_enq_genmc_harness.c"
+      ],
+      "returncode": 5,
+      "elapsed_sec": 0.039,
+      "stdout": "GenMC v0.17.0 (LLVM 18.1.8)\nCopyright (C) 2024 MPI-SWS. All rights reserved.\n\n",
+      "stderr": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_uqueue_enq_genmc_harness.c:6:10: fatal error: 'src/unbounded_queue.c' file not found\n    6 | #include \"src/unbounded_queue.c\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~\n1 error generated.\n",
+      "summary": "GenMC exited with a non-zero status before producing a verification result.",
+      "reason": "synthesized_harness:error"
+    }
+  }
+}

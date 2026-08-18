@@ -1,0 +1,18 @@
+{
+  "phase": 2,
+  "layers": "2",
+  "total_functions": 1,
+  "total_batches": 1,
+  "batches": [
+    {
+      "index": 0,
+      "file": "batch_000_layer2_extracted_b0.txt",
+      "layer": 2,
+      "is_cycle": false,
+      "num_functions": 1,
+      "functions": [
+        "fm_agent/extracted_functions/src/treeset_bst_fine-h/tspin_init.h"
+      ]
+    }
+  ]
+}

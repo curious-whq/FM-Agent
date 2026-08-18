@@ -1,0 +1,142 @@
+PHASE 04 TYPES — Unbounded Lock-Free MPMC Queue
+========================================================
+
+Module: unbounded_queue
+Source files: src/unbounded_queue.h, src/unbounded_queue.c
+Language: C (C11) with stdatomic.h
+
+CONSTANTS AND MACROS
+--------------------
+
+  UQUEUE_STAMP_BITS  = 4     (number of bits used for ABA stamp)
+  UQUEUE_ALIGN       = 16    (node alignment requirement: 1 << 4)
+  UQUEUE_STAMP_MASK  = 0x0F  (uintptr_t)(UQUEUE_ALIGN - 1)
+  UQUEUE_ADDR_MASK   = ~UQUEUE_STAMP_MASK  (upper bits carry aligned ptr)
+
+Stamped-pointer macros:
+  #define sp_encode(ptr, stamp)   (((uintptr_t)(ptr)) | ((uintptr_t)(stamp)))
+  #define sp_addr(v)              ((void *)((v) & UQUEUE_ADDR_MASK))
+  #define sp_stamp(v)             ((uintptr_t)((v) & UQUEUE_STAMP_MASK))
+  #define sp_get(a, stamp_out)    atomic_load_explicit(a, memory_order_seq_cst)
+  #define sp_get_rlx(a, stamp_out) atomic_load_explicit(a, memory_order_relaxed)
+  #define sp_cmpxchg(a, e_ptr, e_stamp, n_ptr, n_stamp) \
+    atomic_compare_exchange_strong_explicit(a, &expected, new_val, \
+      memory_order_seq_cst, memory_order_seq_cst)
+
+TYPES
+-----
+
+  stamped_ptr_t:
+    typedef _Atomic uintptr_t stamped_ptr_t;
+    An atomic uintptr_t encoding both a node pointer and a 4-bit ABA stamp.
+    Bits: [ptr_bits | stamp_bits]
+           ^^^^^^^^^   ^^^^^^^^^^
+           upper N-4    lower 4 bits
+
+  uqueue_node_t:
+    typedef struct uqueue_node_s {
+        void          *data;    // Payload (caller-owned)
+        stamped_ptr_t  next;    // Stamped pointer to next node in queue
+    } __attribute__((aligned(UQUEUE_ALIGN))) uqueue_node_t;
+    MUST be 16-byte aligned so that the lower 4 bits of the raw pointer
+    address are always 0x0, allowing the stamp to be packed into them.
+
+  uqueue_t (queue handle):
+    typedef struct {
+        stamped_ptr_t  head;      // Always points to a node (initially sentinel)
+        stamped_ptr_t  tail;      // May lag; always points to a reachable node
+        uqueue_node_t  sentinel;  // Embedded dummy head node (not heap-allocated)
+    } uqueue_t;
+
+  uqueue_reclaim_t:
+    typedef void (*uqueue_reclaim_t)(uqueue_node_t *node, void *arg);
+    Callback for reclaiming retired nodes. Called by uqueue_deq after a
+    node is successfully dequeued. The caller provides both the callback
+    function pointer and an opaque void *arg.
+
+ENTRY POINT FUNCTION SIGNATURES
+-------------------------------
+
+  void uqueue_init(uqueue_t *q);
+    Initializes the queue. Sets the sentinel node: sentinel.data = NULL,
+    sentinel.next is a stamped pointer to the sentinel itself (self-loop).
+    Sets both head and tail to point to the sentinel with stamp=0.
+
+  void uqueue_enq(uqueue_t *q, uqueue_node_t *node, void *data);
+    Enqueues a caller-allocated node into the queue. Sets node->data = data
+    (plain store), then performs a CAS-based Michael-Scott insertion:
+      1. Read tail pointer (seq_cst).
+      2. Read last->next (relaxed — okay, will retry with CAS if stale).
+      3. CAS on last->next to link the new node (seq_cst).
+      4. CAS on tail to advance it (may fail if another enqueuer advances it).
+    The node MUST be 16-byte aligned and caller-allocated. The ABA stamp
+    is incremented on each CAS.
+
+  void *uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg);
+    Dequeues an element from the queue. Michael-Scott dequeue:
+      1. Read head pointer (seq_cst).
+      2. Read tail pointer (seq_cst).
+      3. Read first->next. BUG: uses sp_get_rlx (relaxed) instead of
+         sp_get (seq_cst).
+      4. If head == tail (queue appears empty), returns NULL.
+      5. Reads next->data (plain read).
+      6. CAS on head to advance it past the sentinel (seq_cst).
+      7. Calls reclaim(old_head, arg) to retire the dequeued node.
+    Returns the data pointer from the dequeued node, or NULL if empty.
+
+INVARIANTS
+----------
+
+  1. Michael-Scott sentinel invariant: head always points to a node (initially
+     the sentinel, later to dequeued nodes that serve as the "new sentinel").
+     tail may lag behind head (during concurrent enqueue), but tail always
+     points to a node reachable from head via ->next pointers.
+
+  2. ABA prevention: Each CAS increments the stamp (stamp = sp_stamp(old) + 1),
+     so that if a node is freed, reallocated, and placed back at the same
+     address between a load and a CAS, the CAS will fail due to stamp mismatch.
+
+  3. Data publication ordering: The enqueuer writes node->data (plain store)
+     BEFORE performing the seq_cst CAS on last->next. Therefore, any thread
+     that observes the CAS success (via seq_cst load of first->next) must
+     also see the data write. BUG: uqueue_deq uses sp_get_rlx (relaxed) to
+     read first->next, which does NOT establish a happens-before relationship
+     with the enqueuer's seq_cst CAS. Under weak memory models, the dequeuer
+     may observe the CAS success but NOT the data write (reading garbage).
+
+  4. Alignment invariant: All uqueue_node_t instances must be allocated at
+     addresses evenly divisible by UQUEUE_ALIGN (16). The __attribute__((aligned))
+     ensures this for struct-typed objects. Callers using malloc must ensure
+     alignment manually or use aligned_alloc.
+
+  5. Stamp encoding: The stamp occupies the lower UQUEUE_STAMP_BITS (4) bits
+     of the stamped_ptr_t. Because nodes are 16-byte aligned, the lower 4 bits
+     of every raw node pointer are guaranteed to be 0b0000, so stamp bits
+     and address bits never collide.
+
+  6. Sentinel is never reclaimed: The sentinel node embedded in uqueue_t is
+     statically allocated and never passed to the reclaim callback. Only
+     dynamically allocated nodes are reclaimed.
+
+  7. Empty queue detection: When head == tail (same node pointed to, same stamp),
+     the queue is logically empty. NULL is returned without modification.
+     This is a conservative check; during concurrent operations the queue
+     may appear empty even when an enqueue is in progress (enqueuer has
+     CAS'd last->next but not yet advanced tail).
+
+ENCODING RULES
+--------------
+
+  sp_encode(ptr, stamp)  — ptr must be 16-byte aligned (lower 4 bits = 0).
+                           stamp must be in [0, 15].
+  sp_addr(v)             — strips lower 4 bits, returns void* to the node.
+  sp_stamp(v)            — returns lower 4 bits as uintptr_t.
+
+  Memory ordering used:
+    - sp_get (seq_cst): for head, tail reads, and SHOULD be used for
+      first->next read (but relaxed is used instead — the bug).
+    - sp_get_rlx (relaxed): for last->next peek in enqueue (optimistic
+      check before CAS; safe because CAS provides the ordering).
+    - sp_cmpxchg (seq_cst success, seq_cst failure): for head advance,
+      tail advance, and next linking.
+    - Plain (non-atomic) writes: for node->data.

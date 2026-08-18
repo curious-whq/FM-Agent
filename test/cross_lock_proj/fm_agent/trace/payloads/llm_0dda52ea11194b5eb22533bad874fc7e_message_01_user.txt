@@ -1,0 +1,34 @@
+Programming language: C
+
+Pre-condition:
+- l is a valid pointer to an initialized tspin_t whose state field is 0 (FREE) or 1 (HELD).
+  - The calling thread does not already hold l.
+
+Code block:
+```c
+Line 1: static inline void tspin_acquire(tspin_t *l)
+Line 2: {
+Line 3:     for (;;) {
+Line 4:         while (atomic_load_explicit(&l->state, memory_order_relaxed) == 1)
+Line 5:             ;
+Line 6:         if (atomic_exchange_explicit(&l->state, 1, memory_order_acquire) == 0)
+Line 7:             return;
+Line 8:     }
+Line 9: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free (the exchange operation is non-blocking and at least
+    one contending thread makes progress on every retry cycle)
+  Memory-ordering: the atomic_exchange_explicit on l->state with
+    memory_order_acquire synchronizes-with the prior release-store on l->state.
+    The relaxed-load loop is an optimistic probe that provides no ordering
+    guarantee between threads; correctness of mutual exclusion and visibility
+    of the prior critical section depends solely on the acquire exchange.
+  Atomicity: at most one thread observes the exchange returning 0 (FREE);
+    all other contenders observe 1 and retry. The transition FREE→HELD is
+    atomic and exclusive.
+  Shared-state: l->state (written by tspin_acquire and tspin_release, read
+    by all threads spinning in tspin_acquire)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

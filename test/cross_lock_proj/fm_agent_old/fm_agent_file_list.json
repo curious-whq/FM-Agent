@@ -1,0 +1,4 @@
+[
+  "src/datastore-c/store_ab.c",
+  "src/datastore-c/store_ba.c"
+]

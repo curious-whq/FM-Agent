@@ -1,0 +1,14 @@
+Programming language: C
+
+Pre-condition:
+- v is a valid uintptr_t value, typically one produced by sp_encode or loaded atomically from a stamped_ptr_t
+
+Code block:
+```c
+Line 1: static inline uint8_t sp_stamp(uintptr_t v)
+Line 2: {
+Line 3:     return (uint8_t)(v & UQUEUE_STAMP_MASK);
+Line 4: }
+```
+
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

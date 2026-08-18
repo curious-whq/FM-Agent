@@ -1,0 +1,115 @@
+PHASE 03 TYPES — Hierarchical MCS Lock
+==============================================
+
+Module: hmcslock
+Source files: src/hmcslock.h, src/hmcslock.c
+Language: C (C11) with stdatomic.h
+
+SENTINEL CONSTANTS
+------------------
+
+  HMCS_WAIT           = 0          (qnode is waiting for the lock)
+  HMCS_COHORT_START   = 1          (lock granted, fresh cohort begins)
+  HMCS_ACQUIRE_PARENT = UINT64_MAX (cohort exhausted; thread must acquire parent)
+  HMCS_THRESHOLD      = 64U        (default cohort handoff limit)
+
+TYPES
+-----
+
+  hmcs_qnode_t (queue node):
+    typedef struct {
+        _Atomic uint64_t  status;   // Thread state / cohort pass count
+        _Atomic uintptr_t next;     // Next waiter in MCS queue (or NULL)
+    } hmcs_qnode_t;
+
+  hmcs_lock_t:
+    typedef struct hmcs_lock_s {
+        _Atomic uintptr_t    tail;       // MCS queue tail pointer (stamped?)
+        struct hmcs_lock_s  *parent;     // NULL for root lock; otherwise parent level
+        hmcs_qnode_t         qnode;      // This lock's node in the parent's MCS queue
+        uint64_t             threshold;  // Max local handoffs before cohort exhausts
+    } hmcs_lock_t;
+
+  hmcs_lock_t forms a tree hierarchy:
+    - Root lock: parent == NULL, embedded qnode is unused.
+    - Leaf (NUMA-local) locks: parent points to the next level up.
+    - Each lock's qnode is used to enqueue in the parent lock's MCS queue.
+
+ENTRY POINT FUNCTION SIGNATURES
+-------------------------------
+
+  void hmcslock_init(hmcs_lock_t *lock, hmcs_lock_t *parent, uint64_t threshold);
+    Initializes a new hmcs_lock_t. If parent is non-NULL, locks are chained
+    into a NUMA hierarchy. threshold defaults to HMCS_THRESHOLD (64) if zero.
+
+  void hmcslock_acquire(hmcs_lock_t *lock, hmcs_qnode_t *qnode);
+    Acquires the lock on behalf of qnode. If the lock is uncontended, the
+    caller immediately gets the lock. If contended, the caller enqueues in
+    the MCS queue and spins until status != HMCS_WAIT. When the cohort
+    exhausts (status == HMCS_ACQUIRE_PARENT), the thread recursively calls
+    hmcslock_acquire on the parent level.
+
+  void hmcslock_release(hmcs_lock_t *lock, hmcs_qnode_t *qnode);
+    Releases the lock. If there is a local successor, increments its status
+    (cohort pass count). If the cohort has not yet exhausted, the successor
+    gets the lock directly. On cohort exhaustion, the successor is told to
+    acquire the parent, and the releasing thread releases the parent level.
+
+INTERNAL HELPER FUNCTIONS (static, not in header)
+-------------------------------------------------
+
+  _hmcs_enqueue(lock, qnode)     — Inserts qnode into the MCS queue tail via CAS.
+  _hmcs_acquire_real(lock, qnode) — Spin-waits and handles cohort logic.
+  _hmcs_release_real(lock, qnode) — Hands lock to successor or signals parent.
+  _hmcs_signal_local(succ)       — Writes succ->status = HMCS_COHORT_START with
+                                    memory_order_release.
+
+INVARIANTS
+----------
+
+  1. Status encoding: qnode->status is interpreted as follows:
+       status == HMCS_WAIT (0)     → thread is spinning, waiting for lock
+       status == HMCS_COHORT_START (1) → lock granted to this thread, fresh cohort
+       status in [2, threshold-1]  → lock granted, cohort pass number = status
+       status == HMCS_ACQUIRE_PARENT (UINT64_MAX) → cohort exhausted, acquire parent
+
+  2. Cohort exhaust invariant: Within a cohort, the lock passes locally up to
+     threshold - 1 times (status goes from HMCS_COHORT_START up to threshold-1).
+     On the threshold-th release, the next local waiter is signaled with
+     HMCS_ACQUIRE_PARENT, and the releasing thread releases the parent lock.
+
+  3. Parent ordering: A cohort acquires the parent level exactly once — on the
+     first thread's _hmcs_acquire_real. Subsequent cohort members skip parent
+     acquisition until the cohort is exhausted.
+
+  4. Release-acquire pairing: When _hmcs_release_real hands the lock to a
+     successor by writing succ->status = count + 1, it MUST use
+     memory_order_release so that the successor's memory_order_acquire spin
+     establishes a synchronizes-with edge.
+     BUG: The write uses memory_order_relaxed instead.
+
+  5. _hmcs_signal_local correctness: _hmcs_signal_local correctly writes
+     succ->status = HMCS_COHORT_START with memory_order_release. But the
+     code path in _hmcs_release_real that writes succ->status = count + 1
+     bypasses _hmcs_signal_local and uses relaxed ordering — this is the bug.
+
+  6. MCS queue invariant: The tail pointer forms an implicit linked list of
+     waiting qnodes. At most one thread holds the lock per hmcs_lock_t at
+     any time. The holder's qnode->next is either NULL (no successor) or
+     points to the head of the wait queue.
+
+  7. Threshold validation: If threshold is 0, HMCS_THRESHOLD (64) is used.
+     If threshold < 2, it is clamped to 2 (minimum viable cohort).
+
+ENCODING RULES
+--------------
+
+  status: uint64_t atomic. Uses C11 stdatomic acquire/release/relaxed.
+    Acquire-spin: atomic_load_explicit(&status, memory_order_acquire)
+    Status write: atomic_store_explicit(&status, val, memory_order_relaxed) [BUG site]
+    Signal-local: atomic_store_explicit(&status, val, memory_order_release) [correct]
+
+  next: uintptr_t atomic. Stores pointer to next hmcs_qnode_t in MCS queue.
+    Uses atomic_exchange_explicit / atomic_compare_exchange_strong_explicit.
+
+  tail: uintptr_t atomic. MCS tail pointer, updated via CAS/exchange.

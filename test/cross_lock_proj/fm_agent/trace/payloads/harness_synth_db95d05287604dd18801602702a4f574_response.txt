@@ -1,0 +1,94 @@
+[HARNESS_START]
+```c
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <pthread.h>
+#include <assert.h>
+
+/* Constants used by the HMCS lock implementation */
+#define HMCS_WAIT          0
+#define HMCS_COHORT_START  1
+#define HMCS_ACQUIRE_PARENT 2
+
+/* Types matching those expected by the implementation */
+typedef struct hmcs_qnode {
+    _Atomic uint64_t   status;
+    _Atomic uintptr_t  next;
+} hmcs_qnode_t;
+
+typedef struct hmcs_lock {
+    _Atomic(hmcs_qnode_t *) tail;   /* atomic pointer to qnode */
+    struct hmcs_lock *      parent;
+    hmcs_qnode_t            qnode;  /* qnode used for recursive acquisition */
+} hmcs_lock_t;
+
+/* Provide the _hmcs_enqueue() function required by the acquire routine.
+ * It atomically inserts qnode at the tail of the lock's MCS queue and
+ * returns the predecessor (or NULL if first). */
+hmcs_qnode_t *_hmcs_enqueue(hmcs_lock_t *lock, hmcs_qnode_t *qnode) {
+    return atomic_exchange_explicit(&lock->tail, qnode, memory_order_release);
+}
+
+/* Include the source file that defines _hmcs_acquire_real() */
+#include "src/hmcslock-c/_hmcs_acquire_real.c"
+
+/* Minimal release function needed to pass the lock between threads.
+ * It waits for a successor to appear and then grants the lock to it
+ * with release semantics, forming the required synchronizes-with edge. */
+void _hmcs_release_real(hmcs_lock_t *lock, hmcs_qnode_t *qnode) {
+    hmcs_qnode_t *successor;
+    while ((successor = (hmcs_qnode_t *)atomic_load_explicit(&qnode->next,
+                                                             memory_order_acquire)) == NULL) {
+        /* spin */
+    }
+    atomic_store_explicit(&successor->status, HMCS_COHORT_START,
+                          memory_order_release);
+}
+
+/* Shared state for the lock and the critical-section test */
+hmcs_lock_t level;
+_Atomic int in_cs = 0;
+_Atomic int shared_data = -1;
+
+void *thread_func(void *arg) {
+    int id = *(int *)arg;
+    hmcs_qnode_t my_qnode = { .status = HMCS_WAIT, .next = 0 };
+
+    _hmcs_acquire_real(&level, &my_qnode);
+
+    /* Critical section: check mutual exclusion */
+    assert(atomic_load_explicit(&in_cs, memory_order_relaxed) == 0);
+    atomic_store_explicit(&in_cs, 1, memory_order_relaxed);
+
+    /* Write a thread-specific value to test happens-before visibility */
+    atomic_store_explicit(&shared_data, id, memory_order_release);
+
+    /* Release the lock */
+    _hmcs_release_real(&level, &my_qnode);
+
+    atomic_store_explicit(&in_cs, 0, memory_order_relaxed);
+    return NULL;
+}
+
+int main() {
+    /* Initialise the lock level with no parent */
+    atomic_store_explicit(&level.tail, NULL, memory_order_relaxed);
+    level.parent = NULL;
+
+    pthread_t t1, t2;
+    int id1 = 1, id2 = 2;
+
+    pthread_create(&t1, NULL, thread_func, &id1);
+    pthread_create(&t2, NULL, thread_func, &id2);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    /* If we reach here no assertion failed; GenMC will also have checked
+     * for data races, atomicity of the status transition, and ordering
+     * violations. */
+    return 0;
+}
+```
+[HARNESS_END]

@@ -1,0 +1,150 @@
+{
+  "phase": 2,
+  "phase_name": "Fine-Grained Locked BST Set",
+  "total_functions": 10,
+  "total_layers": 3,
+  "layers": [
+    {
+      "layer": 0,
+      "functions": [
+        {
+          "name": "src::treeset_bst_fine-c::bst_add",
+          "file": "extracted_functions/src/treeset_bst_fine-c/bst_add.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [],
+          "phase2_callees": [
+            "src::treeset_bst_fine-c::node_alloc",
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-c::node_alloc",
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ]
+        },
+        {
+          "name": "src::treeset_bst_fine-c::bst_contains",
+          "file": "extracted_functions/src/treeset_bst_fine-c/bst_contains.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [],
+          "phase2_callees": [
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ]
+        },
+        {
+          "name": "src::treeset_bst_fine-c::bst_destroy",
+          "file": "extracted_functions/src/treeset_bst_fine-c/bst_destroy.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [],
+          "phase2_callees": [
+            "src::treeset_bst_fine-c::node_free_all"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-c::node_free_all"
+          ]
+        },
+        {
+          "name": "src::treeset_bst_fine-c::bst_init",
+          "file": "extracted_functions/src/treeset_bst_fine-c/bst_init.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [],
+          "phase2_callees": [
+            "src::treeset_bst_fine-h::tspin_init"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-h::tspin_init"
+          ]
+        },
+        {
+          "name": "src::treeset_bst_fine-c::bst_remove",
+          "file": "extracted_functions/src/treeset_bst_fine-c/bst_remove.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [],
+          "phase2_callees": [
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-h::tspin_acquire",
+            "src::treeset_bst_fine-h::tspin_release"
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 1,
+      "functions": [
+        {
+          "name": "src::treeset_bst_fine-c::node_alloc",
+          "file": "extracted_functions/src/treeset_bst_fine-c/node_alloc.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [
+            "src::treeset_bst_fine-c::bst_add"
+          ],
+          "phase2_callees": [
+            "src::treeset_bst_fine-h::tspin_init"
+          ],
+          "all_callees": [
+            "src::treeset_bst_fine-h::tspin_init"
+          ]
+        },
+        {
+          "name": "src::treeset_bst_fine-c::node_free_all",
+          "file": "extracted_functions/src/treeset_bst_fine-c/node_free_all.c",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [
+            "src::treeset_bst_fine-c::bst_destroy"
+          ],
+          "phase2_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::treeset_bst_fine-h::tspin_acquire",
+          "file": "extracted_functions/src/treeset_bst_fine-h/tspin_acquire.h",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [
+            "src::treeset_bst_fine-c::bst_add",
+            "src::treeset_bst_fine-c::bst_contains",
+            "src::treeset_bst_fine-c::bst_remove"
+          ],
+          "phase2_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::treeset_bst_fine-h::tspin_release",
+          "file": "extracted_functions/src/treeset_bst_fine-h/tspin_release.h",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [
+            "src::treeset_bst_fine-c::bst_add",
+            "src::treeset_bst_fine-c::bst_contains",
+            "src::treeset_bst_fine-c::bst_remove"
+          ],
+          "phase2_callees": [],
+          "all_callees": []
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "functions": [
+        {
+          "name": "src::treeset_bst_fine-h::tspin_init",
+          "file": "extracted_functions/src/treeset_bst_fine-h/tspin_init.h",
+          "unit": "treeset_bst_fine",
+          "phase2_callers": [
+            "src::treeset_bst_fine-c::bst_init",
+            "src::treeset_bst_fine-c::node_alloc"
+          ],
+          "phase2_callees": [],
+          "all_callees": []
+        }
+      ]
+    }
+  ]
+}

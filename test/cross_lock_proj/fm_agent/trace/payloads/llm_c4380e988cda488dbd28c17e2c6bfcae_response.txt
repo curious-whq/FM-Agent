@@ -1,0 +1,3 @@
+[CHECK_START] No  
+The code’s post-condition A faithfully implements every requirement of specification B. The `tail`, `qnode.status`, and `qnode.next` fields are atomically stored with the prescribed values and `memory_order_relaxed` ordering. The `parent` pointer is assigned directly, and `threshold` is set to the given `threshold` if positive, otherwise to `HMCS_THRESHOLD`. The concurrency contract explicitly permits relaxed stores because callers must not access the lock concurrently before a synchronizing hand-off, and A mirrors exactly that contract. No missing case, wrong value, or ordering violation exists. Hence no concrete input can cause the code to violate the specification.  
+[CHECK_END]

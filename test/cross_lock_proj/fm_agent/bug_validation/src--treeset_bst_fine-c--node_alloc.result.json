@@ -1,0 +1,11 @@
+{
+  "id": "src--treeset_bst_fine-c--node_alloc",
+  "source_file": "src/treeset_bst_fine.c",
+  "function_name": "node_alloc",
+  "confirmation_status": "confirmed",
+  "attempts": 1,
+  "probe_script": "fm_agent/bug_validation/_probe_src--treeset_bst_fine-c--node_alloc.c",
+  "detail_file": "fm_agent/bug_validation/src--treeset_bst_fine-c--node_alloc.md",
+  "probe_stdout": "CONFIRMED — abort() called via assert(n) on malloc failure instead of returning NULL\n",
+  "trigger_summary": "Forcing malloc to return NULL triggers assert(n) abort in node_alloc instead of returning NULL as the spec requires."
+}

@@ -1,0 +1,122 @@
+[HARNESS_START]
+```c
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdint.h>
+
+#define HMCS_WAIT 0
+#define HMCS_ACQUIRE_PARENT 2
+
+typedef struct hmcs_qnode_s hmcs_qnode_t;
+typedef struct hmcs_lock_s hmcs_lock_t;
+
+struct hmcs_qnode_s {
+    _Atomic uint64_t status;
+    _Atomic hmcs_qnode_t *next;
+};
+
+struct hmcs_lock_s {
+    _Atomic uint64_t status;
+    hmcs_lock_t *parent;
+    uint64_t threshold;
+    hmcs_qnode_t qnode;
+};
+
+/* Declarations for helpers used by _hmcs_release_real */
+static void _hmcs_signal_local(hmcs_lock_t *level, hmcs_qnode_t *qnode, uint64_t val);
+static void _hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode);
+
+/* Include the unit under test (the buggy release function). */
+#include "src/hmcslock-c/_hmcs_release_real.c"
+
+/*
+ * _hmcs_signal_local – writes val to qnode->status with release semantics,
+ * providing a synchronizes-with edge for an acquire spin.
+ */
+static void _hmcs_signal_local(hmcs_lock_t *level, hmcs_qnode_t *qnode, uint64_t val) {
+    (void)level;
+    atomic_store_explicit(&qnode->status, val, memory_order_release);
+}
+
+/*
+ * _hmcs_acquire_real – simplified spin-on-status acquire.
+ * Waits until its own status is no longer HMCS_WAIT.
+ * In the real system this is part of the lock‑acquisition protocol.
+ */
+static void _hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode) {
+    (void)level;
+    while (1) {
+        if (atomic_load_explicit(&qnode->status, memory_order_acquire) != HMCS_WAIT)
+            break;
+    }
+}
+
+/* Global shared state (as per the contract) */
+hmcs_lock_t lock;
+hmcs_qnode_t qnode0, qnode1;
+int shared_data = 0;               /* protected resource */
+
+/* Thread 0: Holds the lock, writes shared_data, then releases */
+void *thread0(void *arg) {
+    (void)arg;
+
+    /* Initialise qnode0 (current holder) */
+    atomic_store_explicit(&qnode0.status, 0, memory_order_relaxed);
+    atomic_store_explicit(&qnode0.next, NULL, memory_order_relaxed);
+
+    /* Set lock fields */
+    lock.threshold = 1;
+    lock.parent = NULL;
+    atomic_store_explicit(&lock.status, 0, memory_order_relaxed);
+
+    /* Critical section */
+    shared_data = 42;
+
+    /* Wait until a successor is linked (qnode0->next becomes non‑NULL) */
+    while (atomic_load_explicit(&qnode0.next, memory_order_acquire) == NULL) { }
+
+    /* Release the lock – the buggy relaxed store to succ->status lies here */
+    _hmcs_release_real(&lock, &qnode0);
+
+    return NULL;
+}
+
+/* Thread 1: Waits as successor, then checks the protected resource */
+void *thread1(void *arg) {
+    (void)arg;
+
+    /* Initialise qnode1 (successor) */
+    atomic_store_explicit(&qnode1.status, HMCS_WAIT, memory_order_relaxed);
+    atomic_store_explicit(&qnode1.next, NULL, memory_order_relaxed);
+
+    /* Link itself as the successor of qnode0 */
+    atomic_store_explicit(&qnode0.next, &qnode1, memory_order_release);
+
+    /* Spin until the lock is granted */
+    _hmcs_acquire_real(&lock, &qnode1);
+
+    /* After acquisition, read the protected data.
+     * With the correct memory_order_release store inside _hmcs_release_real,
+     * this read will always see 42. The bug (memory_order_relaxed) allows
+     * the non‑atomic write to be reordered after the hand‑off store,
+     * so the read may return 0 – which violates the assertion. */
+    int val = shared_data;
+    assert(val == 42);
+
+    return NULL;
+}
+
+int main(void) {
+    pthread_t t0, t1;
+
+    pthread_create(&t0, NULL, thread0, NULL);
+    pthread_create(&t1, NULL, thread1, NULL);
+
+    pthread_join(t0, NULL);
+    pthread_join(t1, NULL);
+
+    return 0;
+}
+```
+[HARNESS_END]

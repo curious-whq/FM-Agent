@@ -1,0 +1,58 @@
+[POST_START]
+**Natural language post-condition**
+
+Upon return, the node has been successfully inserted into the queue.  
+- The field `node->data` equals `data` (a non‑atomic store).  
+- The field `node->next` has been set by a `seq_cst` atomic store to `sp_encode(NULL, old_stamp)`, where `old_stamp` is the stamp obtained from a relaxed load of `node->next` at line 8. That relaxed load provides no inter‑thread ordering and `old_stamp` may be any value in `[0,15]`.  
+- The function has successfully executed a `seq_cst` CAS on `last->next`, updating it from `(next, n_stamp)` to `(node, n_stamp + 1)`. Here `last` is the node that was read as `q->tail` (with stamp `l_stamp`) at the start of the iteration, `next` was read as `last->next` (with stamp `n_stamp`) in the same iteration, and `next == NULL`. Thus `last->next` now holds `sp_encode(node, n_stamp + 1)` and `node` is linked after `last`. The node is reachable from `q->head` by following `next` pointers.  
+- The queue tail pointer may or may not point to `node`; a subsequent `seq_cst` CAS tried to advance `q->tail` from `(last, l_stamp)` to `(node, l_stamp + 1)`, but its success is not guaranteed.  
+- The non‑atomic store to `node->data` is sequenced‑before the CAS that inserts the node. Because that CAS uses `memory_order_seq_cst` (which is also a release), it synchronizes‑with any later `seq_cst` (or `acquire`) load of `last->next` that observes the new value. Hence any thread that reads `last->next` with appropriate ordering and obtains the pointer to `node` is guaranteed to see `node->data == data` and `node->next == sp_encode(NULL, old_stamp)`.  
+- No consumer ever observes a partially linked node: either `last->next` points to `NULL` or the old successor, or it points to the fully initialized `node`.
+
+**Formal logic post-condition**
+
+Let `⟦x⟧` denote the value of variable `x`, and `Load_aquire(p)` / `Load_seq_cst(p)` represent an atomic load with the given ordering.  
+Let `HB(a, b)` mean event `a` happens‑before `b`.
+
+∃  
+  `old_stamp ∈ [0,15]` :  
+    `relaxed_load(&node->next)` returned a stamp `old_stamp` (line 8) ∧  
+    `atomic_store_explicit(&node->next, sp_encode(NULL, old_stamp), memory_order_seq_cst)` (line 9).
+
+∃  
+  `last`, `l_stamp`, `n_stamp`, `next` :  
+  At the iteration where the loop exited:  
+    `last = sp_get(&q->tail, &l_stamp)` (seq_cst, line 14) ∧  
+    `next = sp_get(&last->next, &n_stamp)` (seq_cst, line 15) ∧  
+    `next == NULL` ∧  
+    `sp_cmpxchg(&last->next, NULL, n_stamp, node, n_stamp+1)` returned **true** (line 19‑20).
+
+And consequently:
+
+1. **Data field**  
+   `⟦node->data⟧ = data` (plain store, line 6).
+
+2. **Next field of `node`**  
+   `⟦node->next⟧ = sp_encode(NULL, old_stamp)`.
+
+3. **Linkage**  
+   `⟦last->next⟧ = sp_encode(node, n_stamp + 1)` (after the successful CAS).  
+   `node` is reachable from `q->head` by following `next` pointers; in particular `q->head → … → last → node` exists and `node->next` points to `NULL` (with stamp `old_stamp`).
+
+4. **Tail update**  
+   `sp_cmpxchg(&q->tail, last, l_stamp, node, l_stamp + 1)` was attempted (line 21‑22); it may or may not have succeeded. No assertion is made about the final value of `q->tail` except that it remains a valid queue node.
+
+5. **Synchronisation (happens-before)**  
+   Let `S_data` be the plain store `node->data = data` (line 6).  
+   Let `CAS_last` be the successful seq_cst CAS on `last->next`.  
+   Then `HB(S_data, CAS_last)` (sequenced-before).  
+   For any thread `T` that performs an acquire load (or seq_cst load) of `last->next` and reads the value `sp_encode(node, n_stamp+1)`, `CAS_last` synchronizes‑with that load. Therefore:  
+   `HB(S_data, load)` and thus `T` observes `node->data == data`.  
+   Similarly `HB(atomic_store(node->next), load)` and `T` observes `node->next == sp_encode(NULL, old_stamp)`.
+
+6. **Atomicity**  
+   For any atomic load `L` of `last->next` with at least `memory_order_acquire`, if `L` does not read `sp_encode(node, …)`, then `T` does not observe `node` as linked. No intermediate state of the CAS is visible.
+
+7. **Queue invariant**  
+   The chain of `next` pointers from `q->head` to `last` is preserved and remains valid; no node other than `last` has had its `next` modified by this enqueue. The stamps of all accessed pointers respect the required ABA protection.
+[POST_END]

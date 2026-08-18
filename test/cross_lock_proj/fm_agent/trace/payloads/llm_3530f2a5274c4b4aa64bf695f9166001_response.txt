@@ -1,0 +1,32 @@
+[POST_START]
+**Post-condition (natural language):**
+After the function returns, the following holds for the calling thread:
+
+1. The pointer returned by `sp_get` equals the address portion extracted from a `uintptr_t` value `v` that was atomically loaded from `*a` using `memory_order_seq_cst`.
+2. If `out_stamp` was non‑NULL, the value stored at `*out_stamp` is the stamp portion of that same `v`.
+3. The value `v` corresponds to a coherent snapshot of `*a` that existed at some point in the global modification order of `*a`. No tearing occurred during the load.
+4. Because the load is `memory_order_seq_cst`, it participates in the single total order `S` of all `seq_cst` operations on `*a`.  
+   - Let `S_store` be the `seq_cst` store (or CAS) that wrote `v` into `*a` and is immediately before this load in `S`.  
+   - The load synchronizes with `S_store`, which establishes a **happens‑before** relationship. Therefore, all memory operations (including non‑atomic ones) that are sequenced before `S_store` in the storing thread are visible to the current thread after the load.
+5. The function does not write to `*a` or to any other shared variable; the only side‑effect on memory is the possible write to `*out_stamp`, which is thread‑local (the pointer `out_stamp` is either NULL or points to a valid `uint8_t` whose location is not shared).
+6. Because the returned values are derived from an atomic snapshot, concurrent modifications of `*a` that occur after the load (even after the load but before `sp_stamp` or `sp_addr` are computed) do not affect the stamp or the returned pointer.
+
+**Post-condition (formal logic):**
+Let `v` denote the `uintptr_t` value obtained from the `atomic_load_explicit(a, memory_order_seq_cst)` on line 3.
+Then:
+```
+   Is_Coherent_Snapshot(v, *a)   // v belongs to the modification-order of *a
+ ∧ (out_stamp ≠ NULL  ⇒  *out_stamp = sp_stamp(v))
+ ∧ return_value = sp_addr(v)
+ ∧ participate_in_total_order_S(load_of_v)
+ ∧ ∃ S_store : S_store is a seq_cst store/CAS on *a that wrote v
+                ∧ S_store <_S this_load
+                ∧ this_load synchronizes_with S_store
+                ⇒ (everything_sequenced_before(S_store) happens_before all later operations in the calling thread)
+```
+where
+- `Is_Coherent_Snapshot(v, *a)` asserts that `v` was a value of `*a` at some moment in its modification order, read without tearing by the atomic load.
+- `<_S` denotes the order in the total order `S` of all `seq_cst` operations on `*a`.
+- The synchronization guarantees that any write performed by the thread that executed `S_store` (and all writes that happen-before that store) are now visible to the calling thread.
+- The final state of `*a` itself is unmodified by this function; the load does not alter it.
+[POST_END]

@@ -1,0 +1,4 @@
+[CHECK_START]
+The specification (B) requires that if n is NULL, the call returns immediately with no effect; otherwise, every heap-allocated node in the subtree rooted at n is freed. The code checks for NULL at line 3 and returns immediately, satisfying the first case. For non-NULL n, the code recursively visits both children (lines 4–5) and then frees the node itself (line 6). In a well-formed binary search tree, every node is reachable through exactly one path from the root via child[0] or child[1]; therefore, this recursion visits and frees every node in the subtree. No node is missed, and no node is freed more than once (no cycles). The post-condition A exactly matches the required behaviour B for all valid inputs. There is no concrete input where the code fails to fulfill the specification.
+[CHECK_END]
+No

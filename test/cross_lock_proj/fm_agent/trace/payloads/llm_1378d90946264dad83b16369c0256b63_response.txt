@@ -1,0 +1,30 @@
+[POST_START]
+After `_hmcs_enqueue` returns:
+
+- The return value `prev` is the previous tail of the MCS queue for `level`, as it was before the atomic exchange. If the queue was empty, `prev == NULL`; otherwise `prev` points to the node that was at the tail and is still linked in the queue (its `next` pointer has not yet been updated to point to `qnode` by this call).
+- The new tail of `level` is `qnode`. Formally: `atomic_load_explicit(&level->tail, memory_order_seq_cst) == (uintptr_t)qnode`.
+- The fields of the newly enqueued node are initialised:
+  * `atomic_load_explicit(&qnode->status, memory_order_relaxed) == HMCS_WAIT`
+  * `atomic_load_explicit(&qnode->next, memory_order_relaxed) == 0`
+  Both stores were performed with `memory_order_relaxed`. Therefore, **these stores are NOT guaranteed to be immediately visible to other threads**. Their visibility depends on subsequent synchronisation established by the broader protocol.
+- The atomic exchange on `level->tail` used `memory_order_seq_cst`. This provides full sequential consistency:
+  * All seq_cst operations on `level->tail` across all threads form a single total order. The exchange installs `qnode` as the tail in an indivisible step, and every concurrent enqueuer or dequeuer operating on `level` will observe a well-defined queue order consistent with their program order.
+  * The exchange acts as a **release** store for `level->tail`. Consequently, all writes that happened-before the exchange in this thread (including the relaxed stores to `qnode->status` and `qnode->next`) are guaranteed to become visible to any thread that subsequently loads `level->tail` with **memory_order_acquire** (or stronger) and observes the value `qnode`.
+  * Therefore, a consumer thread that reads the new tail `qnode` via an acquire load (e.g., another enqueuer loading the tail, or a dequeuer that later observes `qnode` through a chain of acquire/release sequences) is **guaranteed to observe** the initial writes `qnode->status == HMCS_WAIT` and `qnode->next == 0`, provided the reader’s synchronisation chain includes the release of this exchange.
+- The previous tail’s `next` field is not modified by this function. The thread that enqueued `prev` will later link `qnode` by storing `qnode` into `prev->next`. That store is typically performed with release semantics, which then synchronises with a subsequent acquire operation in the dequeuing thread, ensuring the dequeuer sees the correct `status` of `qnode`. The relaxed initialisation stores in this function participate in that protocol through the ordering established by the release store in the predecessor.
+- The node `qnode` is now enqueued and must not be re-used or enqueued elsewhere until it has been fully dequeued (its `status` changed from `HMCS_WAIT` by a dequeuing operation).
+
+Formal summary (using C11 atomic semantics):
+
+```
+prev = atomic_exchange_explicit(&level->tail, qnode, memory_order_seq_cst);
+```
+
+- `prev ∈ {NULL, pointer to hmcs_qnode_t}`
+- `atomic_load_explicit(&level->tail, memory_order_seq_cst) == (uintptr_t)qnode`
+- `atomic_load_explicit(&qnode->status, memory_order_relaxed) == HMCS_WAIT`
+- `atomic_load_explicit(&qnode->next, memory_order_relaxed) == 0`
+- The store-release of the exchange synchronises with any acquire load on `level->tail` that sees `qnode`. Hence:
+  * If another thread performs `acquire_load(&level->tail)` and observes `qnode`, then it must also observe `qnode->status == HMCS_WAIT` and `qnode->next == 0` (even though those stores were relaxed).
+- Because the stores to `qnode->status` and `qnode->next` are relaxed, without the synchronisation provided by the exchange release, no immediate visibility is guaranteed. Other threads that do not synchronise with the exchange (e.g., those accessing `qnode` via a bare relaxed load) may see stale values.
+[POST_END]

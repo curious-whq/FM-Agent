@@ -1,0 +1,7 @@
+[POST_START]
+The function `sp_stamp` returns the lower-order bits of `v` that correspond to the stamp component, as defined by `UQUEUE_STAMP_MASK`. Specifically, it computes the bitwise AND of `v` with `UQUEUE_STAMP_MASK`, truncates the result to `uint8_t`, and returns that value. The input `v` is not modified (pass-by-value), and the function has no side effects.
+
+**Formal logic:**
+
+\result == (uint8_t)(v & UQUEUE_STAMP_MASK)
+[POST_END]

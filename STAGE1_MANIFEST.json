@@ -1,0 +1,14 @@
+{
+  "stage": "Stage 1 - Trust Core",
+  "files": [
+    "STAGE1_README.md",
+    "src/concurrency/__init__.py",
+    "src/concurrency/runner.py",
+    "src/concurrency/verdict.py",
+    "test/concurrency/__init__.py",
+    "test/concurrency/test_runner.py",
+    "test/concurrency/test_verdict.py"
+  ],
+  "test_command": "python -m unittest discover -s test/concurrency -p 'test_*.py' -v",
+  "tests_passed": true
+}

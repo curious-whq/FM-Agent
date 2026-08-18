@@ -1,0 +1,62 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline void tspin_release(tspin_t *l)
+Line 2: {
+Line 3:     atomic_store_explicit(&l->state, 0, memory_order_relaxed);
+Line 4: }
+```
+
+Condition A (what the code actually does):
+After the function returns, the following holds:
+
+- The lock state `l->state` has been atomically updated to 0.
+- The calling thread no longer holds the lock `l` (its prior acquire has been logically released).
+
+However, because the store uses `memory_order_relaxed`, it provides **no** inter‑thread ordering guarantees:
+
+- There is no *happens‑before* relationship between any memory access performed by the calling thread before this store (i.e., inside the critical section) and any memory access performed by another thread that later observes `l->state == 0` and acquires the lock. A consumer thread that sees `l->state == 0` is **not** guaranteed to see the side‑effects of prior writes made under the lock—they may observe stale values of shared data.
+- The new value `0` is not guaranteed to become visible to other threads in any bounded time; a concurrent `tspin_acquire` may spin indefinitely or acquire the lock without seeing the critical section’s writes.
+- The store itself is atomic and lock‑free; no thread can observe a torn or partially modified state, but the update’s visibility is entirely at the mercy of the hardware’s cache coherence without ordering enforcement.
+
+**Formal post‑condition** (using a simplified concurrent separation logic / happens‑before model):
+
+```
+{ held(l, current_thread) ∧ l->state = 0 ? }
+tspin_release(l)
+{ l->state = 0
+  ∧ ¬held(l, current_thread)
+  ∧ ∀w ∈ writes_before(current_thread, this_store),
+      ∀r ∈ reads_after(t, Successful_acquire_on_l) with t ≠ current_thread,
+        ¬(w happens-before r)
+}
+```
+
+In natural language: `l->state == 0` and the lock is no longer held by the caller, but there exists **no happens‑before** edge between any prior write in the caller and any subsequent read by another thread that successfully acquires `l`. The implementation therefore violates the required release semantics, making the lock unsafe for protecting shared data under the weak‑memory model.
+
+Condition B (what the specification requires):
+- l->state == FREE, releasing the lock so that a subsequent tspin_acquire
+    by any thread may succeed.
+  - The atomic store that sets l->state to FREE must use memory_order_release
+    so that all writes performed by the calling thread during its critical
+    section happen-before any subsequent acquire of the same lock by another
+    thread. A tspin_acquire on l that returns after this release sees all
+    modifications made under the lock.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free (a single atomic store, always completes in
+    bounded steps regardless of other thread activity)
+  Memory-ordering: correct implementation requires memory_order_release on
+    the store to l->state, so that critical-section writes (e.g.,
+    parent->child[d] = new_node in bst_add) happen-before the next
+    tspin_acquire on l. The current implementation uses
+    memory_order_relaxed, which provides no ordering guarantee between
+    threads — a subsequent acquirer may observe stale values for writes
+    performed under this lock.
+  Atomicity: the store to l->state is atomic; no thread observes a
+    partially written state value.
+  Shared-state: l->state (written by tspin_release, read by all threads
+    spinning in tspin_acquire)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

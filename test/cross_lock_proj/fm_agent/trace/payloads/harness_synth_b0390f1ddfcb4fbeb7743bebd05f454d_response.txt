@@ -1,0 +1,39 @@
+[HARNESS_START]
+#include <pthread.h>
+#include <stdbool.h>
+#include <assert.h>
+#include "src/treeset_bst_fine.c"   // provides bst_t, bst_init, bst_add, bst_contains, etc.
+
+bst_t g_tree;
+int g_add_result = -1;  // will be set to 0 (false) or 1 (true)
+
+void *add_thread(void *arg) {
+    g_add_result = (int)bst_add(&g_tree, 42);
+    return NULL;
+}
+
+void *contains_thread(void *arg) {
+    // This thread only exercises the search path.
+    (void)bst_contains(&g_tree, 42);
+    return NULL;
+}
+
+int main() {
+    bst_init(&g_tree);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, add_thread, NULL);
+    pthread_create(&t2, NULL, contains_thread, NULL);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    // Atomicity invariant: if the insertion succeeded, the node was fully constructed
+    // and the tree must still contain the key after both threads finish.
+    if (g_add_result == 1) {
+        assert(bst_contains(&g_tree, 42) == true);
+    }
+
+    return 0;
+}
+[HARNESS_END]

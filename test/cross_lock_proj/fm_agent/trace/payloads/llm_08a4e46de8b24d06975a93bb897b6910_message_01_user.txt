@@ -1,0 +1,15 @@
+Programming language: C
+
+Pre-condition:
+- ptr points to a 16-byte-aligned address (the lower 4 bits of the raw address are 0x0)
+  - stamp is in the inclusive range [0, 15]
+
+Code block:
+```c
+Line 1: static inline uintptr_t sp_encode(void *ptr, uint8_t stamp)
+Line 2: {
+Line 3:     return ((uintptr_t)ptr) | ((uintptr_t)(stamp & UQUEUE_STAMP_MASK));
+Line 4: }
+```
+
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

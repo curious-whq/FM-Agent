@@ -1,0 +1,23 @@
+Programming language: C
+
+Pre-condition:
+- a is non-NULL and points to a valid _Atomic uintptr_t
+  - out_stamp is either NULL or points to a valid uint8_t
+
+Code block:
+```c
+Line 1: static inline void *sp_get(stamped_ptr_t *a, uint8_t *out_stamp)
+Line 2: {
+Line 3:     uintptr_t v = atomic_load_explicit(a, memory_order_seq_cst);
+Line 4:     if (out_stamp) *out_stamp = sp_stamp(v);
+Line 5:     return sp_addr(v);
+Line 6: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the load uses memory_order_seq_cst, providing total ordering with respect to all other seq_cst operations on *a across threads. The load participates in the single total order S of all seq_cst operations and synchronizes-with any seq_cst store or CAS to *a that is ordered before it in S.
+  Atomicity: the load reads a coherent snapshot of *a — the returned pointer and stamp correspond to a single value that existed at some point in the modification order of *a. No tearing: all bits of the uintptr_t are read in a single atomic access.
+  Shared-state: *a (all threads may read and write)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

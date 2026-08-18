@@ -1,0 +1,17 @@
+[CHECK_START]
+The code implements a lock‑free Michael‑Scott queue enqueue operation with stamped pointers for ABA protection. All requirements of the specification (B) are met:
+
+1. **node becomes the successor of the former tail and node->next is NULL** – The loop reads q->tail, checks it hasn’t changed, and when last->next is NULL it CASes it to node; node->next is explicitly stored as sp_encode(NULL, …) (lines 8‑11). This matches the specification.
+
+2. **node->data == data** – The plain assignment at line 6 ensures this.
+
+3. **Visibility of node->data to subsequent seq_cst loads** – The plain store to node->data is sequenced‑before the successful seq_cst CAS on last->next (line 19‑20). That seq_cst CAS is a release operation that synchronizes‑with any later acquire or seq_cst load of last->next that observes the new value, guaranteeing that a consumer using a seq_cst load sees the stored data. The code thus provides exactly the visibility required.
+
+4. **q‑tail advancement** – After the CAS links node, the code unconditionally tries to advance q->tail to node (lines 21‑22). If the CAS fails, another thread must have already advanced tail to node or to a node inserted after node (tail only moves forward). Hence q->tail is always at least node after the call, satisfying the specification.
+
+5. **No node removal / sentinel preservation** – The enqueue only adds a node; invariants are preserved.
+
+6. **ABA stamp increment** – The sp_cmpxchg calls increment the stamps by 1 on success, ensuring address reuse causes CAS failure.
+
+No concrete violation of any kind (missing cases, wrong output, memory‑ordering, interleaving) was found. The relaxed load of node->next is safe because the node is not yet reachable by any other thread, and the final CAS provides all necessary inter‑thread ordering. Therefore, no counterexample exists.
+[CHECK_END]

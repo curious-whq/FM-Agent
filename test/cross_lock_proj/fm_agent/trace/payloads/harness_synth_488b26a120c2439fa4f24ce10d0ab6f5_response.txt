@@ -1,0 +1,65 @@
+[HARNESS_START]
+#include "src/unbounded_queue.h"
+#include <stdatomic.h>
+#include <assert.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+stamped_ptr_t a;
+
+#define STAMP_MASK ((1U << UQUEUE_STAMP_BITS) - 1)
+
+// Pre-defined allowed values that can be stored atomically in 'a'.
+// The initial value is 0; the writer stores the next three values.
+uintptr_t allowed[] = {
+    0,
+    (((uintptr_t)0x100) & ~STAMP_MASK) | 1,
+    (((uintptr_t)0x200) & ~STAMP_MASK) | 2,
+    (((uintptr_t)0x300) & ~STAMP_MASK) | 3
+};
+#define NUM_ALLOWED (sizeof(allowed)/sizeof(allowed[0]))
+
+bool is_allowed(uintptr_t v) {
+    for (size_t i = 0; i < NUM_ALLOWED; ++i) {
+        if (v == allowed[i]) return true;
+    }
+    return false;
+}
+
+void* writer(void* arg) {
+    for (int i = 1; i < NUM_ALLOWED; i++) {
+        atomic_store_explicit(&a, allowed[i], memory_order_seq_cst);
+    }
+    return NULL;
+}
+
+void* reader(void* arg) {
+    // Perform several loads and check that the reconstructed full value
+    // matches one of the values that were actually stored atomically.
+    for (int i = 0; i < 3; i++) {
+        uint8_t stamp;
+        void* ptr = sp_get(&a, &stamp);
+        // Reconstruct the full uintptr_t from the pointer and stamp.
+        // Because sp_addr() masks out the stamp bits, the pointer has
+        // its low bits zero; OR-ing the stamp yields the original.
+        uintptr_t v = (uintptr_t)ptr | stamp;
+        assert(is_allowed(v));
+    }
+    return NULL;
+}
+
+int main() {
+    // Initialize a with the first allowed value.
+    atomic_store_explicit(&a, allowed[0], memory_order_seq_cst);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    return 0;
+}
+[HARNESS_END]

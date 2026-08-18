@@ -1,0 +1,26 @@
+[CHECK_START] Yes, there exists a concrete valid input where the code’s behavior violates the specification.
+
+**Counterexample 1 – memory ordering violation:**
+Consider a thread T that holds `level` via `qnode`, has performed writes to some shared data inside its critical section, and now calls `_hmcs_release_real`. The successor `succ` is spinning on `succ->status` with `memory_order_acquire`. Even if `count < level->threshold` and `succ != NULL`, the store to `succ->status` (lines 8‑9) uses `memory_order_relaxed`. Because there is no release-acquire synchronises‑with edge, the successor can observe the new status value (e.g., `count+1`) but may still see stale values for the shared data that T wrote before releasing the lock. This breaks the mutual-exclusion guarantee and violates the specification’s `Memory-ordering` requirement that the store must be `memory_order_release`.
+
+**Counterexample 2 – missing case for successor when threshold is reached:**
+Take `level->threshold = 2` and the cohort pass count `count = 2` (so `count >= level->threshold`). Assume a successor `succ != NULL` is waiting. The condition on line 4 fails, so the code falls into the second branch (lines 12‑18). No statement in that branch writes to `succ->status`. The specification requires: *“If the cohort pass count has reached level->threshold: If a successor exists, its status is set to HMCS_ACQUIRE_PARENT”*. Failing to set `succ->status` leaves the successor spinning forever – a deadlock. Hence the code’s concrete behavior (no update) violates the specification.
+
+[STMT_START]
+Line 8:             atomic_store_explicit(&succ->status, count + 1U,
+Line 9:                                   memory_order_relaxed);   
+[STMT_END]
+[STMT_START]
+Line 12:     }
+Line 13:     if (level->parent != NULL) {
+Line 14:         _hmcs_signal_local(level->parent, &level->qnode, HMCS_WAIT);
+Line 15:         atomic_store_explicit(&level->qnode.status, HMCS_WAIT,
+Line 16:                               memory_order_relaxed);
+Line 17:     }
+Line 18:     _hmcs_signal_local(level, qnode, HMCS_ACQUIRE_PARENT);
+[STMT_END]
+
+[REASON_START]  
+1. **relaxed store** – The specification explicitly requires a release store to `succ->status` so that the successor’s acquire load can establish a synchronizes‑with edge, making all prior critical‑section writes visible. Using `memory_order_relaxed` breaks the happens‑before chain, allowing the successor to observe stale data.  
+2. **missing successor signalling** – When `count >= level->threshold` and a successor exists, the code must set the successor’s status to `HMCS_ACQUIRE_PARENT` (as stated in the specification). The current logic only handles the `count < threshold` case and otherwise falls through to update the releasing thread’s own qnode, leaving the successor stuck. This deadlock is a direct functional violation.  
+[REASON_END]

@@ -1,0 +1,9 @@
+[CHECK_START]
+No. Condition A fully captures the required guarantees of Condition B.  
+- B requires the lock to be held exclusively; A asserts mutual exclusion and that the calling thread owns the lock.  
+- B requires qnode->status ≥ HMCS_COHORT_START (with HMCS_ACQUIRE_PARENT as a separate valid state); A states exactly this disjunction.  
+- B requires that when status == HMCS_ACQUIRE_PARENT, the parent lock is acquired and the thread participates in the parent’s MCS queue. A’s natural language says “the parent lock was recursively acquired after cohort exhaustion,” and because the parent is also an hmcs_lock_t, recursively acquiring it necessarily uses its MCS queue.  
+- B demands visibility of the previous holder’s critical‑section stores; A explicitly records the release/acquire hand‑off that creates a synchronizes‑with edge, guaranteeing that all writes that happen‑before the releasing store are visible.  
+
+No concrete input exists where the behavior described by A violates B. Potential discrepancies (like the formal‑logic existential not covering the uncontended case) do not translate into an actual violation, because in uncontended scenarios B’s visibility requirement is vacuously satisfied and the lock is still properly acquired. Hence, the code meets the specification.
+[CHECK_END]

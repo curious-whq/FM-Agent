@@ -1,0 +1,53 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "src/unbounded_queue.h"
+
+// Shared state: the atomic stamped pointer
+stamped_ptr_t shared_a;
+
+// Two complete stamped-pointer values to test atomicity
+void *ptr1 = (void*)0x10000;
+uint8_t stamp1 = 1;
+void *ptr2 = (void*)0x20000;
+uint8_t stamp2 = 2;
+
+void *writer(void *arg) {
+    uintptr_t val1 = sp_encode(ptr1, stamp1);
+    uintptr_t val2 = sp_encode(ptr2, stamp2);
+    for (int i = 0; i < 10; i++) {
+        atomic_store_explicit(&shared_a, val1, memory_order_relaxed);
+        atomic_store_explicit(&shared_a, val2, memory_order_relaxed);
+    }
+    return NULL;
+}
+
+void *reader(void *arg) {
+    for (int i = 0; i < 10; i++) {
+        uint8_t stamp;
+        void *p = sp_get_rlx(&shared_a, &stamp);
+        // The load must be indivisible: the (pointer, stamp) pair must correspond
+        // to one of the two complete writes.
+        bool valid = ((p == ptr1 && stamp == stamp1) ||
+                      (p == ptr2 && stamp == stamp2));
+        assert(valid);
+    }
+    return NULL;
+}
+
+int main(void) {
+    // Initialize with one of the valid values
+    uintptr_t init_val = sp_encode(ptr1, stamp1);
+    atomic_init(&shared_a, init_val);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+[HARNESS_END]

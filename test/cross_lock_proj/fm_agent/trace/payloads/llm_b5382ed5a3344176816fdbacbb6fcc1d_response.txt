@@ -1,0 +1,29 @@
+[POST_START]
+Natural language post-condition:
+After `uqueue_init` completes successfully (both assertions hold), the queue `q` is initialized to an empty state:
+- The atomic variable `q->sentinel.next` holds the value `sp_encode(NULL, 0)`, i.e., an encoded null pointer with stamp 0.
+- The atomic variable `q->head` holds the value `sp_encode(&q->sentinel, 0)`, i.e., an encoded pointer to the sentinel node with stamp 0.
+- The atomic variable `q->tail` holds the same value `sp_encode(&q->sentinel, 0)`.
+
+All three stores were performed with `memory_order_relaxed`, so they provide no inter‑thread ordering guarantees. The new values are **not** guaranteed to be immediately visible to other threads. The caller is responsible for establishing a happens‑before edge (e.g., via a release store, thread creation, or a fence) before any other thread accesses `q`. Once that edge is established, the entire queue state becomes visible as a consistent snapshot to all other threads.
+
+No other shared state is modified by this function.
+
+Formal post-condition:
+Given the pre-condition that `q` is non‑null and `&q->sentinel` is stamp‑aligned, after the function returns:
+
+```
+atomic_load_explicit(&q->head, memory_order_relaxed) =
+    sp_encode(&q->sentinel, 0)
+ ∧
+atomic_load_explicit(&q->tail, memory_order_relaxed) =
+    sp_encode(&q->sentinel, 0)
+ ∧
+atomic_load_explicit(&q->sentinel.next, memory_order_relaxed) =
+    sp_encode(NULL, 0)
+ ∧
+   (no other shared state is modified).
+```
+
+Memory-model remark: Because the writes are `memory_order_relaxed`, they do not contribute to any happens‑before ordering. A consumer thread that loads `head` or `tail` with an acquire operation is not yet guaranteed to see these values; the caller must first publish `q` with release semantics (or stronger) to ensure the initialization writes become visible before any access from other threads.
+[POST_END]

@@ -1,0 +1,21 @@
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent__hmcs_signal_local_genmc_harness.c:1:1: error: expected identifier or '('
+    1 | ```c
+      | ^
+In file included from /home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent__hmcs_signal_local_genmc_harness.c:2:
+/home/whq/Desktop/code_list/FM-Agent/tools/genmc/include/genmc/runtime/stdatomic.h:125:17: error: unknown type name 'ptrdiff_t'
+  125 | typedef _Atomic(ptrdiff_t)          atomic_ptrdiff_t;
+      |                 ^
+/home/whq/Desktop/code_list/FM-Agent/tools/genmc/include/genmc/runtime/stdatomic.h:125:37: error: type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int [-Wimplicit-int]
+  125 | typedef _Atomic(ptrdiff_t)          atomic_ptrdiff_t;
+      | ~~~~~~~                             ^
+      | int
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent__hmcs_signal_local_genmc_harness.c:9:5: error: _Atomic cannot be applied to incomplete type 'struct hmcs_qnode' 
+    9 |     _Atomic struct hmcs_qnode *next;
+      |     ^
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent__hmcs_signal_local_genmc_harness.c:8:16: note: definition of 'struct hmcs_qnode' is not complete until the closing '}'
+    8 | typedef struct hmcs_qnode {
+      |                ^
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent__hmcs_signal_local_genmc_harness.c:18:10: fatal error: 'src/hmcslock-c/_hmcs_signal_local.c' file not found
+   18 | #include "src/hmcslock-c/_hmcs_signal_local.c"
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+5 errors generated.

@@ -1,0 +1,130 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void *uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg)
+Line 2: {
+Line 3:     assert(q);
+Line 4:     for (;;) {
+Line 5:         uint8_t f_stamp, l_stamp, n_stamp, chk_stamp;
+Line 6:         uqueue_node_t *first = sp_get(&q->head, &f_stamp);
+Line 7:         uqueue_node_t *last  = sp_get(&q->tail, &l_stamp);
+Line 8:         uqueue_node_t *next  = sp_get_rlx(&first->next, &n_stamp);
+Line 9:         if (first != sp_get(&q->head, &chk_stamp) || chk_stamp != f_stamp)
+Line 10:             continue;
+Line 11:         if (first == last) {
+Line 12:             if (next == NULL)
+Line 13:                 return NULL;   
+Line 14:             sp_cmpxchg(&q->tail, last, l_stamp,
+Line 15:                        next, (uint8_t)(l_stamp + 1));
+Line 16:             continue;
+Line 17:         }
+Line 18:         void *data = next->data;
+Line 19:         if (sp_cmpxchg(&q->head, first, f_stamp,
+Line 20:                        next, (uint8_t)(f_stamp + 1))) {
+Line 21:             if (reclaim && first != &q->sentinel)
+Line 22:                 reclaim(first, arg);
+Line 23:             return data;
+Line 24:         }
+Line 25:     }
+Line 26: }
+```
+
+Condition A (what the code actually does):
+**Post-condition (natural language)**
+
+If the queue is observed to be empty (head equals tail and the head’s next pointer is NULL, as seen from a consistent snapshot), the function returns NULL, makes no change to the queue, and does not reclaim any node.
+
+Otherwise, the function dequeues the node immediately following the sentinel (the head’s successor). It reads the payload (`data`) from that node via a plain memory access, which races with any concurrent enqueuer’s plain store; because the preceding load of the `next` pointer is performed with `memory_order_relaxed`, no happens‑before relationship is established between the enqueuer’s data store and the dequeuer’s data load. The dequeuer then atomically advances the head pointer (using a sequentially‑consistent compare‑and‑swap) to skip the dequeued node. On success, the dequeued node becomes unreachable from the head. If a non‑NULL `reclaim` callback is supplied and the dequeued node is not the queue’s sentinel, the callback is invoked with that node and the opaque `arg` pointer, after which the node may no longer be accessed by the caller. The function returns the value that was read from the dequeued node’s `data` field (which, due to the relaxed next‑pointer load, may be stale, inconsistent, or otherwise not correspond to the value written by the enqueuer that linked the node). The head and tail fields are accessed with sequentially‑consistent loads and CAS operations, providing happens‑before ordering among all threads that manipulate the queue’s head and tail pointers, but this ordering does not extend to the node’s data field.
+
+If the head CAS fails, the function retries the entire operation, eventually either returning NULL (empty queue) or successfully dequeuing a node.
+
+---
+
+**Post-condition (formal logic)**
+
+Let the queue `q` have fields:
+
+- `head : _Atomic uintptr_t`  — a stamped pointer to a `uqueue_node_t`.
+- `tail : _Atomic uintptr_t`  — a stamped pointer to a `uqueue_node_t`.
+- `sentinel : uqueue_node_t`  — sentinel node.
+
+Each `uqueue_node_t` contains:
+
+- `next : _Atomic uintptr_t` — stamped pointer to the next node.
+- `data : void *` — plain (non‑atomic) pointer.
+
+Define a helper function `sp_decode(v) = (ptr(v), stamp(v))` where `ptr(v)` is the pointer portion and `stamp(v)` is the least significant 4 bits of `v`, extended to `uint8_t`. The operations `sp_get`, `sp_get_rlx`, `sp_cmpxchg` follow the semantics described in the contract, with the last returning `true` on successful exchange and updating `e_ptr`/`e_stamp` on failure.
+
+Let `old(H)` denote the value of `H` before the function call, and `new(H)` after its return. The function `uqueue_deq` has the signature `void *uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg)`, where `reclaim` may be NULL. The post‑condition is a disjunction covering all execution paths:
+
+---
+
+∃ consistent snapshot times `t1, t2` during execution such that:
+
+*Case A – empty queue (returns NULL):*
+- At time `t1`, the following sequence of loads occurred in order:
+  - `(first, f_stamp) = sp_get(&q->head)`  // seq_cst
+  - `(last, l_stamp) = sp_get(&q->tail)`   // seq_cst
+  - `(next, n_stamp) = sp_get_rlx(&first->next)`   // relaxed
+  - `(chk, chk_stamp) = sp_get(&q->head)`  // seq_cst
+- It holds that `first == chk ∧ f_stamp == chk_stamp` (the head did not change between the two reads).
+- Moreover, `first == last` (the queue appeared to contain only the sentinel) and `next == NULL` (the sentinel’s next field was NULL).
+- The function returns `NULL`, makes no modification to `q->head` or `q->tail`, and calls `reclaim` on no node.
+
+*Case B – successful dequeue (returns non‑NULL):*
+- There exists a node `n` (the dequeued node) reachable from the old head before the operation.
+- At some time `t1` the loads described in Case A were performed, with the following constraints:
+  - `first == chk ∧ f_stamp == chk_stamp` (consistent head snapshot).
+  - `first != last` (the queue was non‑empty).
+  - `next` is the value read from `first->next` (the relaxed load); it is non‑NULL and points to a node `m`.
+- After the load of `next`, the plain read `data = next->data` (i.e., `m->data`) is executed. **Because `next` was loaded with `memory_order_relaxed` and the store to `m->data` by the enqueuer is a plain write, there is no happens‑before between those two accesses. Consequently, the value of `data` is not guaranteed to be the one written by the enqueuer; under weak memory models it may be any value that could be observed without synchronisation.**
+- Subsequently, the function attempts a sequentially‑consistent compare‑and‑swap:
+  - `sp_cmpxchg(&q->head, first, f_stamp, next, (f_stamp+1) mod 16)` returns true.
+- The CAS advances `q->head` from `(first, f_stamp)` to `(next, (f_stamp+1) mod 16)`. This CAS synchronizes with any later sequentially‑consistent load of `q->head` that reads the new value, establishing happens‑before for other accesses (except the node data).
+- After the successful CAS, `n` (the node pointed to by `first`) is no longer reachable from `q->head`. If `reclaim != NULL ∧ first != &q->sentinel`, the function calls `reclaim(first, arg)`, and after this call the memory occupied by `*first` must not be accessed by the caller.
+- The function returns `data`.
+
+*Case C – retry leading to Case A or Case B:*
+- If the head snapshot is inconsistent, or the queue appears empty but `next != NULL` (another thread is in the middle of an enqueue), or the head CAS fails, the function repeats the entire loop. Eventually it terminates in Case A or Case B, and the corresponding post‑condition applies.
+
+---
+
+**Memory‑ordering summary (included in the post‑condition):**
+- Stores to `q->head` and `q->tail` performed by the dequeuer (via CAS or by enqueuers) are sequentially‑consistent and establish happens‑before with subsequent sequentially‑consistent loads of those fields by any thread.
+- Because the load of `first->next` uses `sp_get_rlx` (relaxed), there is **no** happens‑before edge from a concurrent enqueuer’s store to `first->next` (which updates the pointer and then plain‑stores the data) to the dequeuer’s load of that `next` pointer. Consequently, even though the dequeuer might read a non‑NULL `next`, the subsequent plain read of `next->data` may see an unsynchronized value; under the C/C++ memory model this is a data race with undefined behavior, and in any reasonable weak‑memory implementation the data is **not** guaranteed to be the value written by the enqueuer. A correct implementation would use a sequentially‑consistent or at least acquire load for `first->next` to prevent this.  
+- The dequeuer’s head CAS, being seq_cst, synchronizes with any prior seq_cst store to `q->head` (from a previous dequeuer) and with any enqueuer’s seq_cst operation that later reads the new head. However, this does not retrospectively order the plain data store.
+
+Condition B (what the specification requires):
+- If the queue is logically empty (head and tail point to the same node and that node's next pointer is NULL): returns NULL, makes no modification to q, and does not call reclaim
+  - If the queue is not empty:
+    - Returns the data pointer from the node that was the immediate successor of the head at the moment the head-advancing CAS succeeds
+    - The returned data was previously supplied as the data argument to some uqueue_enq call
+    - Advances q->head past the old head node to its successor, which becomes the new sentinel
+    - If reclaim is non-NULL and the old head is not the embedded sentinel, calls reclaim(old_head, arg) exactly once; the sentinel is never passed to reclaim
+  - The dequeued node is removed from q: no subsequent dequeue returns the same data pointer from the same node
+  - Dequeue order is FIFO with respect to enqueue order: if enqueue A happens-before enqueue B in the same queue, then dequeue returns A's data before B's data, modulo concurrent racing where the relative order of overlapping enqueues is not defined
+  - The load of first->next establishes a happens-before relationship with the enqueuer's seq_cst CAS that published that node, guaranteeing that the subsequent plain read of next->data observes the value written by the enqueuer
+
+Additional context:
+sp_get(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion of the stamped value and writes the stamp portion to *stamp_out; the load uses seq_cst ordering and synchronizes-with all prior seq_cst stores to *a
+
+sp_get_rlx(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+Pre-condition: a points to a valid _Atomic uintptr_t
+  Post-condition: returns the pointer portion and stamp portion (same extraction as sp_get) but with relaxed memory ordering; provides no inter-thread happens-before guarantees
+
+sp_cmpxchg(stamped_ptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) -> bool
+Pre-condition: a points to a valid _Atomic uintptr_t; e_ptr is 16-byte aligned; n_ptr is 16-byte aligned or NULL; both stamps are in [0, 15]
+  Post-condition: atomically compares the value at *a with sp_encode(e_ptr, e_stamp); on match, stores sp_encode(n_ptr, n_stamp) and returns true; on mismatch, updates the caller-visible e_ptr/e_stamp to the current value at *a and returns false. Both success and failure use seq_cst ordering.
+
+reclaim(uqueue_node_t *node, void *arg) -> void
+Pre-condition: node is a non-NULL node that was dequeued and is no longer reachable from q; arg is an opaque caller-provided value
+  Post-condition: the node is freed or returned to a free pool; the caller must not access node's memory after reclaim returns
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the load of first->next must use seq_cst ordering to synchronize-with the enqueuer's seq_cst CAS on last->next (which is identical to first->next when the queue contains one element), establishing that the subsequent plain read of next->data sees the enqueuer's data write. Using relaxed ordering for this load (as this implementation does) provides no ordering guarantee — under weak memory models the dequeuer may observe the updated next pointer but stale data. The head CAS uses seq_cst and synchronizes-with other dequeuers. The tail read uses seq_cst for a consistent snapshot.
+  Atomicity: a value dequeued by one thread is either fully removed from the queue (head advanced, data returned, reclaim called) or not removed at all; no thread observes an intermediate state where head has advanced but the data has not yet been returned
+  Shared-state: q->head (consumers read and CAS-write), q->tail (consumers read, producers write), each node's ->next (producers CAS-write, consumers read), each node's ->data (producer plain-writes, consumer reads)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

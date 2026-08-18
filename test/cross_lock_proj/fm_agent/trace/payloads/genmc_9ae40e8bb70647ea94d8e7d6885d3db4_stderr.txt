@@ -1,0 +1,4 @@
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ba_genmc_harness.c:11:10: fatal error: 'src/datastore-c/store_ba.c' file not found
+   11 | #include "src/datastore-c/store_ba.c"
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1 error generated.

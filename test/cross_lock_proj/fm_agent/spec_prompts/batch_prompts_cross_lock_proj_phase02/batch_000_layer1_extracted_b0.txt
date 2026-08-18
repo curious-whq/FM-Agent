@@ -1,0 +1,137 @@
+You are generating behavioral specifications for Phase 2, Layer 1.
+
+Language: c. Spec comment style: `// [SPEC]`.
+
+Read fm_agent/spec_prompts/system_prompt.md FIRST for the mandatory spec format rules.
+Read: fm_agent/spec_prompts/domain_context/engine_overview.txt
+Read: fm_agent/spec_prompts/domain_context/phase_02_types.txt
+
+## KEY RULES
+- Describe WHAT the function guarantees, NOT HOW it implements it
+- Do NOT name internal helper calls, loop structure, or data layout decisions
+- Do NOT enumerate members of sets - describe the GOVERNING RULE
+- Specs describe INTENDED CORRECT behavior per the domain (see domain files)
+- ALL files below exist in fm_agent/extracted_functions/ - read and process each one
+
+## EARLIER-LAYER CALLER SPECS
+#### src::treeset_bst_fine-c::bst_add
+
+// [SPEC]
+// Unit: src/treeset_bst_fine.c
+//
+// bst_add(bst_t *t, int key) -> bool
+//
+// Pre-condition:
+//   - t is a valid pointer to an initialized bst_t whose head sentinel has key == INT_MIN.
+//   - key != INT_MIN (INT_MIN is reserved for the sentinel).
+//   - The BST ordering invariant holds for all nodes reachable from t->head.child[1].
+//
+// Post-condition:
+//   - When key is not present in the tree at the start of the call: a new leaf node with
+//     that key is inserted at the correct BST position, and the function returns true.
+//   - When key is already present in the tree at the start of the call: the tree is
+//     unmodified and the function returns false.
+//   - After return, the BST ordering invariant still holds: for every node n, all keys
+//     in n->child[0] are < n->key and all keys in n->child[1] are >= n->key.
+//   - The new node, if inserted, is a heap-allocated bst_node_t with both child pointers
+//     NULL and its lock in the FREE state.
+//   - No node is ever orphaned: the new node is linked into the tree via parent->child[d]
+//     only while the parent lock is held.
+//   - The caller does not acquire ownership of any lock on return; all locks acquired
+//     during traversal are released before return.
+//
+// Concurrency-contract:
+//   Thread-safety: internally synchronized via per-node TTAS spinlocks with hand-over-hand
+//     lock coupling.
+//   Memory-ordering: tspin_acquire uses memory_order_acquire on the lock state.
+//     For correct publication of a newly inserted node, tspin_release must use
+//     memory_order_release so that all stores performed while holding the lock
+//     (node initialization, parent->child[d] = n) happen-before the next
+//     tspin_acquire on the same lock. Correctness requires the release-store to
+//     the lock state to synchronize-with the next acquire-load.
+//   Atomicity: under concurrent access, a key inserted by one thread is eventually
+//     visible to other threads traversing the tree. A thread that acquires a node's
+//     lock after the insert sees the fully initialized new node. No thread sees a
+//     partially constructed or unlinked node.
+//   Shared-state: bst_node_t::key (written by bst_add/node_alloc, read by all
+//     traversal functions), bst_node_t::child[0]/child[1] (written by bst_add and
+//     bst_remove, read by all traversal functions), bst_node_t::lock.state (acquired
+//     and released by all traversal functions).
+// [SPEC]
+
+#### src::treeset_bst_fine-c::bst_destroy
+
+// [SPEC]
+// Unit: src/treeset_bst_fine-c/bst_destroy.c
+//
+// bst_destroy(bst_t *t) -> void
+//
+// Pre-condition:
+//   - t is non-null and was previously initialized by bst_init.
+//   - No thread is concurrently accessing any node reachable from t.
+//
+// Post-condition:
+//   - Every heap-allocated bst_node_t that was reachable from t->head.child[1]
+//     at entry is freed.
+//   - t->head.child[1] is set to NULL.
+//   - The head sentinel embedded in t (which is not heap-allocated) is not freed
+//     and its key remains INT_MIN.
+// [SPEC]
+
+## CALLEE EXPECTATIONS FROM CALLERS
+### What callers expect from src::treeset_bst_fine-c::node_alloc:
+#### According to src::treeset_bst_fine-c::bst_add:
+// node_alloc(int key) -> bst_node_t *
+//   Pre-condition: key is a valid int (key != INT_MIN).
+//   Post-condition: returns a pointer to a newly heap-allocated bst_node_t with
+//     the given key, both child pointers set to NULL, and lock in the FREE state.
+//     Returns NULL if allocation fails.
+
+### What callers expect from src::treeset_bst_fine-c::node_free_all:
+#### According to src::treeset_bst_fine-c::bst_destroy:
+// node_free_all(bst_node_t *node) -> void
+//   Pre-condition: node is either NULL or points to a valid bst_node_t.
+//   Post-condition: All bst_node_t nodes in the subtree rooted at node are freed.
+//     If node is NULL, the call returns immediately with no effect.
+
+## FUNCTIONS (2 total - process ALL)
+### 1. fm_agent/extracted_functions/src/treeset_bst_fine-c/node_alloc.c
+  Earlier-layer callers: src::treeset_bst_fine-c::bst_add
+### 2. fm_agent/extracted_functions/src/treeset_bst_fine-c/node_free_all.c
+  Earlier-layer callers: src::treeset_bst_fine-c::bst_destroy
+
+## SPEC FORMAT (prepend to file, preserving source code below)
+
+The exact format every specced file must start with:
+
+// [SPEC]
+// Unit: <file path relative to repo root>
+//
+// <FunctionName>(<params>) -> <ReturnType>
+//
+// Pre-condition:
+//   - ...
+//
+// Post-condition:
+//   - ...
+// [SPEC]
+
+// [INFO]
+// <callee_name>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [SPLIT]
+// <another_callee>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [INFO]
+
+If the function has no callees: '<comment> (no callees)' between the [INFO] markers.
+
+## PROCESS
+For each function:
+1. Read the extracted file
+2. Read caller expectations above - what do callers NEED from this function?
+3. Write a behavioral spec describing WHAT it guarantees (not HOW)
+4. Write the COMPLETE file with [SPEC] and [INFO] blocks prepended, then UNCHANGED source
+5. Use the Write tool to save the complete file

@@ -1,0 +1,51 @@
+[HARNESS_START]
+#include <pthread.h>
+#include <stdatomic.h>
+#include <assert.h>
+#include "src/hmcslock-c/hmcslock_release.h"
+
+// Global shared state that matches the concurrency contract.
+atomic_int shared_data = 0;
+hmcs_lock_t lock;
+hmcs_qnode_t qn1, qn2;
+
+void *thread_releaser(void *arg) {
+    (void)arg;
+    // Simulate a critical section by writing to shared_data.
+    atomic_store_explicit(&shared_data, 42, memory_order_relaxed);
+    // Release the lock, transferring ownership to the successor (if any).
+    hmcslock_release(&lock, &qn1);
+    return NULL;
+}
+
+void *thread_successor(void *arg) {
+    (void)arg;
+    // Spin on the successor's status, waiting for the lock to be released.
+    while (atomic_load_explicit(&qn2.status, memory_order_acquire) == HMCS_WAIT) {
+        // busy-wait
+    }
+    // After observing a change in status, the successor "holds" the lock
+    // and must see the critical section's side-effects.
+    int val = atomic_load_explicit(&shared_data, memory_order_relaxed);
+    assert(val == 42); // Tests the synchronizes-with edge provided by the release/acquire pair.
+    return NULL;
+}
+
+int main(void) {
+    // Initialize lock and queue nodes to simulate a waiting successor.
+    atomic_init(&lock.tail, &qn2);
+    atomic_init(&qn1.next, &qn2);
+    atomic_init(&qn1.status, HMCS_WAIT); // irrelevant for the releaser
+    atomic_init(&qn2.next, NULL);
+    atomic_init(&qn2.status, HMCS_WAIT);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, thread_releaser, NULL);
+    pthread_create(&t2, NULL, thread_successor, NULL);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    return 0;
+}
+[HARNESS_END]

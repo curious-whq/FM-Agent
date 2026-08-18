@@ -1,0 +1,34 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline void *sp_addr(uintptr_t v)
+Line 2: {
+Line 3:     return (void *)(v & UQUEUE_ADDR_MASK);
+Line 4: }
+```
+
+Condition A (what the code actually does):
+## Natural Language Post-Condition
+The function `sp_addr` returns a pointer to the node whose address was encoded in the upper bits of `v`. Specifically, the return value equals `(void *)(v & UQUEUE_ADDR_MASK)`. Because of the pre-condition, the lower `UQUEUE_STAMP_BITS` bits of this address are zero, meaning the returned pointer is aligned to a boundary of `2^UQUEUE_STAMP_BITS` bytes. The function has no side effects and does not modify any external state.
+
+## Formal Logic Post-Condition
+Assuming the pre-condition:
+`((v >> UQUEUE_STAMP_BITS) << UQUEUE_STAMP_BITS)` is the node address, and `v & ((1 << UQUEUE_STAMP_BITS) - 1)` is the ABA stamp.
+
+```
+\result == (void *)(v & UQUEUE_ADDR_MASK)
+      /\  ((uintptr_t)\result & ((1 << UQUEUE_STAMP_BITS) - 1)) == 0
+      /\  \result points to the original node (no allocation/free side effects)
+      /\  \unchanged(v)
+      /\  \unchanged(all global memory)
+```
+
+Where `UQUEUE_ADDR_MASK` is defined as `~((1 << UQUEUE_STAMP_BITS) - 1)` under the typical two's complement representation, guaranteeing that the lower `UQUEUE_STAMP_BITS` bits are zero in the returned pointer.
+
+Condition B (what the specification requires):
+- Returns a void pointer equal to the aligned address portion of v: the result is (void *)(v & UQUEUE_ADDR_MASK)
+  - The returned pointer is 16-byte aligned if the address portion of v encoded a 16-byte-aligned address
+  - The computation is side-effect-free and does not access memory
+
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

@@ -1,0 +1,31 @@
+[POST_START]
+Natural language:
+Upon return from `hmcslock_acquire`, the calling thread has successfully acquired the lock.  
+The `qnode` was enqueued in the MCS-style cohort queue, and its status field now indicates successful acquisition:  
+either `qnode->status` is set to a value ≥ `HMCS_COHORT_START` (lock granted within the local cohort)  
+or `qnode->status == HMCS_ACQUIRE_PARENT` (the parent lock was recursively acquired after cohort exhaustion).  
+The acquisition path is fault‑free and always returns (no early return or exception is possible).  
+
+The lock hand‑off from the previous holder to this thread uses proper release‑acquire semantics:  
+- The previous holder stored to `qnode->status` with `memory_order_release` to grant the lock.  
+- The acquiring thread’s spin‑load of `qnode->status` uses `memory_order_acquire` and observed that store.  
+Therefore a *synchronises‑with* edge is established, meaning **all memory writes performed by the previous holder (and any writes that happened‑before them) are guaranteed to be visible to the current thread** after `hmcslock_acquire` returns. This includes any updates to the data protected by the lock.  
+
+No other thread can now hold the same lock, i.e. the calling thread has exclusive ownership of the critical section.  
+The `qnode` is no longer in the `HMCS_WAIT` state and must be reinitialised before being reused in another acquire.
+
+Formal logic (post‑condition of `hmcslock_acquire`):
+```
+Pre : lock ≠ NULL , qnode ≠ NULL , qnode ∉ any concurrent operation , qnode->status = HMCS_WAIT
+
+Post:
+  (qnode->status ≥ HMCS_COHORT_START)  ∨  (qnode->status = HMCS_ACQUIRE_PARENT)
+∧ qnode is chained in the lock->tail queue
+∧ ∃ store S on qnode->status (by previous holder) with memory_order_release
+   ∃ load  L on qnode->status (by current thread, during spin‑wait) with memory_order_acquire
+   such that L reads‑from S  →  synchronises‑with edge established.
+∧ all writes that happen‑before S in the previous holder’s modification order are visible
+   to the current thread (visibility of the protected resource is guaranteed).
+∧ ∀ thread t ≠ current, ¬(t holds this lock in a conflicting mode)
+```
+[POST_END]

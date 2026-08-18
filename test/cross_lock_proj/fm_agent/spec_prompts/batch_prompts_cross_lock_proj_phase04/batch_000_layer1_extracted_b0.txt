@@ -1,0 +1,134 @@
+You are generating behavioral specifications for Phase 4, Layer 1.
+
+Language: h. Spec comment style: `// [SPEC]`.
+
+Read fm_agent/spec_prompts/system_prompt.md FIRST for the mandatory spec format rules.
+Read: fm_agent/spec_prompts/domain_context/engine_overview.txt
+Read: fm_agent/spec_prompts/domain_context/phase_04_types.txt
+
+## KEY RULES
+- Describe WHAT the function guarantees, NOT HOW it implements it
+- Do NOT name internal helper calls, loop structure, or data layout decisions
+- Do NOT enumerate members of sets - describe the GOVERNING RULE
+- Specs describe INTENDED CORRECT behavior per the domain (see domain files)
+- ALL files below exist in fm_agent/extracted_functions/ - read and process each one
+
+## EARLIER-LAYER CALLER SPECS
+#### src::unbounded_queue-c::uqueue_deq
+
+// [SPEC]
+// Unit: src/unbounded_queue.c
+//
+// uqueue_deq(uqueue_t *q, uqueue_reclaim_t reclaim, void *arg) -> void *
+//
+// Pre-condition:
+//   - q is non-NULL and was previously initialized by uqueue_init
+//   - reclaim is either NULL or a valid function pointer accepting (uqueue_node_t *, void *)
+//
+// Post-condition:
+//   - If the queue is logically empty (head and tail point to the same node and that node's next pointer is NULL): returns NULL, makes no modification to q, and does not call reclaim
+//   - If the queue is not empty:
+//     - Returns the data pointer from the node that was the immediate successor of the head at the moment the head-advancing CAS succeeds
+//     - The returned data was previously supplied as the data argument to some uqueue_enq call
+//     - Advances q->head past the old head node to its successor, which becomes the new sentinel
+//     - If reclaim is non-NULL and the old head is not the embedded sentinel, calls reclaim(old_head, arg) exactly once; the sentinel is never passed to reclaim
+//   - The dequeued node is removed from q: no subsequent dequeue returns the same data pointer from the same node
+//   - Dequeue order is FIFO with respect to enqueue order: if enqueue A happens-before enqueue B in the same queue, then dequeue returns A's data before B's data, modulo concurrent racing where the relative order of overlapping enqueues is not defined
+//   - The load of first->next establishes a happens-before relationship with the enqueuer's seq_cst CAS that published that node, guaranteeing that the subsequent plain read of next->data observes the value written by the enqueuer
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: the load of first->next must use seq_cst ordering to synchronize-with the enqueuer's seq_cst CAS on last->next (which is identical to first->next when the queue contains one element), establishing that the subsequent plain read of next->data sees the enqueuer's data write. Using relaxed ordering for this load (as this implementation does) provides no ordering guarantee — under weak memory models the dequeuer may observe the updated next pointer but stale data. The head CAS uses seq_cst and synchronizes-with other dequeuers. The tail read uses seq_cst for a consistent snapshot.
+//   Atomicity: a value dequeued by one thread is either fully removed from the queue (head advanced, data returned, reclaim called) or not removed at all; no thread observes an intermediate state where head has advanced but the data has not yet been returned
+//   Shared-state: q->head (consumers read and CAS-write), q->tail (consumers read, producers write), each node's ->next (producers CAS-write, consumers read), each node's ->data (producer plain-writes, consumer reads)
+// [SPEC]
+
+#### src::unbounded_queue-c::uqueue_enq
+
+// [SPEC]
+// Unit: src/unbounded_queue.c
+//
+// uqueue_enq(uqueue_t *q, uqueue_node_t *node, void *data) -> void
+//
+// Pre-condition:
+//   - q is non-NULL and was previously initialized by uqueue_init
+//   - node is non-NULL, 16-byte aligned, and is a caller-allocated node not currently linked into any queue
+//   - node is distinct from q->sentinel and from all other live nodes in q
+//
+// Post-condition:
+//   - node is linked into q as the last reachable node: node becomes the successor of whichever node was the tail at the moment the next-linking CAS succeeded, and node->next is the NULL successor
+//   - node->data == data
+//   - Any thread that subsequently observes node via a seq_cst load of a stamped pointer that reaches node also observes node->data == data (the plain store to data happens-before the seq_cst CAS that publishes node)
+//   - q->tail is advanced to node or to a node inserted after node (if another enqueuer advanced tail concurrently)
+//   - No node is removed from the queue; the sentinel invariant and tail-reachability invariant are preserved
+//   - The ABA stamp in the CAS target's stamped pointer is incremented, so that address reuse between a load and a CAS causes CAS failure
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: the seq_cst CAS on last->next synchronizes-with any seq_cst load of that same stamped pointer in another thread, establishing a happens-before edge that guarantees the data store is visible to the consumer. The relaxed load of last->next is an optimistic peek whose correctness is guarded by the subsequent CAS; it provides no inter-thread ordering on its own. The tail CAS also uses seq_cst for consistent snapshot ordering across threads.
+//   Atomicity: a concurrent dequeuer either observes node fully linked (next pointer set, data written) or does not observe node at all; no thread observes a partially linked node
+//   Shared-state: q->head (consumers read), q->tail (producers read and CAS-write, consumers read), each node's ->next (producers CAS-write, consumers read), each node's ->data (producer plain-writes, consumer reads)
+// [SPEC]
+
+## CALLEE EXPECTATIONS FROM CALLERS
+### What callers expect from src::unbounded_queue-h::sp_cmpxchg:
+#### According to src::unbounded_queue-c::uqueue_deq:
+// sp_cmpxchg(stamped_ptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) -> bool
+//   Pre-condition: a points to a valid _Atomic uintptr_t; e_ptr is 16-byte aligned; n_ptr is 16-byte aligned or NULL; both stamps are in [0, 15]
+//   Post-condition: atomically compares the value at *a with sp_encode(e_ptr, e_stamp); on match, stores sp_encode(n_ptr, n_stamp) and returns true; on mismatch, updates the caller-visible e_ptr/e_stamp to the current value at *a and returns false. Both success and failure use seq_cst ordering.
+#### According to src::unbounded_queue-c::uqueue_enq:
+// sp_cmpxchg(stamped_ptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) -> bool
+//   Pre-condition: a points to a valid _Atomic uintptr_t; e_ptr is 16-byte aligned; n_ptr is 16-byte aligned or NULL; both stamps are in [0, 15]
+//   Post-condition: atomically compares the value at *a with sp_encode(e_ptr, e_stamp); on match, stores sp_encode(n_ptr, n_stamp) and returns true; on mismatch, updates the caller-visible e_ptr/e_stamp to the current value at *a and returns false. Both success and failure use seq_cst ordering.
+
+### What callers expect from src::unbounded_queue-h::sp_get:
+#### According to src::unbounded_queue-c::uqueue_deq:
+// sp_get(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+//   Pre-condition: a points to a valid _Atomic uintptr_t
+//   Post-condition: returns the pointer portion of the stamped value and writes the stamp portion to *stamp_out; the load uses seq_cst ordering and synchronizes-with all prior seq_cst stores to *a
+#### According to src::unbounded_queue-c::uqueue_enq:
+// sp_get(stamped_ptr_t *a, uint8_t *stamp_out) -> void *
+//   Pre-condition: a points to a valid _Atomic uintptr_t
+//   Post-condition: returns the pointer portion of the stamped value and writes the stamp portion to *stamp_out; the load uses seq_cst ordering and synchronizes-with all prior seq_cst stores to *a
+
+## FUNCTIONS (2 total - process ALL)
+### 1. fm_agent/extracted_functions/src/unbounded_queue-h/sp_cmpxchg.h
+  Earlier-layer callers: src::unbounded_queue-c::uqueue_deq, src::unbounded_queue-c::uqueue_enq
+### 2. fm_agent/extracted_functions/src/unbounded_queue-h/sp_get.h
+  Earlier-layer callers: src::unbounded_queue-c::uqueue_deq, src::unbounded_queue-c::uqueue_enq
+
+## SPEC FORMAT (prepend to file, preserving source code below)
+
+The exact format every specced file must start with:
+
+// [SPEC]
+// Unit: <file path relative to repo root>
+//
+// <FunctionName>(<params>) -> <ReturnType>
+//
+// Pre-condition:
+//   - ...
+//
+// Post-condition:
+//   - ...
+// [SPEC]
+
+// [INFO]
+// <callee_name>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [SPLIT]
+// <another_callee>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [INFO]
+
+If the function has no callees: '<comment> (no callees)' between the [INFO] markers.
+
+## PROCESS
+For each function:
+1. Read the extracted file
+2. Read caller expectations above - what do callers NEED from this function?
+3. Write a behavioral spec describing WHAT it guarantees (not HOW)
+4. Write the COMPLETE file with [SPEC] and [INFO] blocks prepended, then UNCHANGED source
+5. Use the Write tool to save the complete file

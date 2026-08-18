@@ -1,0 +1,7 @@
+[POST_START]
+The function returns a value of type `uintptr_t` that is the bitwise OR of the pointer `ptr` cast to `uintptr_t` and the result of masking `stamp` with `UQUEUE_STAMP_MASK`. Formally, if `\result` denotes the return value, then
+```
+\result == ((uintptr_t)ptr) | ((uintptr_t)(stamp & UQUEUE_STAMP_MASK)).
+```
+Given the precondition that `ptr` points to a 16‑byte‑aligned address (its lower 4 bits are zero) and that `stamp ∈ [0, 15]`, this encoding places the lower 4 bits of `stamp` (or the masked version) into the least significant 4 bits of the result without disturbing the original pointer bits. The operation preserves all original pointer bits and imposes no side effects.
+[POST_END]

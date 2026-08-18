@@ -1,0 +1,103 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: bool bst_contains(bst_t *t, int key)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     bst_node_t *curr = &t->head;
+Line 5:     tspin_acquire(&curr->lock);
+Line 6:     for (;;) {
+Line 7:         int d = (key > curr->key) ? 1 : 0;
+Line 8:         bst_node_t *next = curr->child[d];
+Line 9:         if (next == NULL) {
+Line 10:             tspin_release(&curr->lock);
+Line 11:             return false;
+Line 12:         }
+Line 13:         if (next->key == key) {
+Line 14:             tspin_release(&curr->lock);
+Line 15:             return true;
+Line 16:         }
+Line 17:         tspin_acquire(&next->lock);
+Line 18:         tspin_release(&curr->lock);
+Line 19:         curr = next;
+Line 20:     }
+Line 21: }
+```
+
+Condition A (what the code actually does):
+### Natural language post-condition
+The function returns `true` if and only if, during its hand‑over‑hand traversal, it read a node whose `key` field equals the argument `key`. The read of that node’s key occurred while the search held the parent’s lock, which was acquired with `memory_order_acquire`; this establishes a synchronizes‑with edge with any prior `memory_order_release` that published the node. Therefore, a concurrent insertion that published the key using a release store on the parent’s lock *before* this search’s acquire of that same lock is guaranteed to be observed (the function will return `true`). Conversely, if the function returns `false`, no such node was observed during the traversal; however, a concurrent insertion may have completed without the required ordering or after the pertinent lock acquisition, in which case the key may still be absent from the search’s view.  
+
+When the function returns, **no locks are held** (every acquired lock has been released), and the BST structure (nodes, keys, child pointers) is **not modified** by this call. Any modifications made by other threads concurrently are subject to the same lock‑coupling protocol and memory‑ordering rules.
+
+### Formal logic
+Let  
+
+- `V` be the set of all `bst_node_t` objects accessible from `t->head.child[1]` before the call.  
+- `\result` be the boolean return value.  
+- `happens_before(ev₁, ev₂)` denote the standard happens‑before relation in the C11 memory model.  
+- `publish(N)` be the event of writing a pointer to node `N` into its parent’s `child` array under the parent’s lock, followed by a `tspin_release` on that parent’s lock.  
+- `search_acquire(L)` be an event where the search acquires lock `L` with `memory_order_acquire`.  
+
+The post‑condition holds at every return point:
+
+1. **Lock state**  
+   `∀ node in V: node->lock is not held by the current thread`.
+
+2. **No own modifications**  
+   The values of `key` and `child[0..1]` of any node, and the topology of `V`, are unchanged by this function. (Concurrent changes by other threads are not constrained by this post‑condition except as noted below.)
+
+3. **Return value semantics**  
+   - `\result == true  ⇒`  
+     ∃ `N ∈ V` such that `N->key == key` ∧ the search executed `next = curr->child[d]` where `curr` is `N`’s parent, while holding `curr->lock` *after* a `search_acquire(curr->lock)`, and then read `N->key`.  
+     Moreover, for every `publish(N)` event that reached the parent’s lock, if that event’s `tspin_release` **happens‑before** the search’s `search_acquire(curr->lock)`, then the search observes `N`.
+   - `\result == false ⇒`  
+     For every node `curr` visited and every direction `d` taken, the read of `curr->child[d]` either gave `NULL` or a node `next` with `next->key != key`, and the traversal eventually reached a `NULL` child, leading to the `return false`. Thus, at the moment each parent lock was held, the subtree reached by that child pointer did not contain a node with `key`.  
+     In terms of visibility, no `publish(N)` with `N->key == key` happened‑before the corresponding `search_acquire` that would have covered the insertion point.
+
+4. **Memory‑ordering consequences**  
+   Because the search uses `memory_order_acquire` on every lock it acquires, and because concurrent inserts/removes must use `memory_order_release` on the same locks to become visible, the following holds:  
+   - If an insertion of `key` is performed by another thread and the releasing `tspin_release` on the parent’s lock **happens‑before** this search’s `tspin_acquire` of that lock, the search *will* observe the inserted node (`\result == true`).  
+   - If `\result == false`, no such happens‑before edge exists for any insertion of `key` that would have been reachable through the acquired locks.
+
+Condition B (what the specification requires):
+- Returns true iff key equals the key of some node in the tree at the time that node
+    is examined during the traversal; returns false otherwise.
+  - The tree is not modified: no allocations, no deallocations, no pointer updates,
+    and no key changes occur.
+  - The BST ordering invariant is preserved.
+  - The caller does not acquire ownership of any lock on return; all locks acquired
+    during traversal are released before return.
+
+Additional context:
+tspin_acquire(tspin_t *l) -> void
+Pre-condition: l is a valid pointer to an initialized tspin_t.
+  Post-condition: the calling thread holds the lock. The lock state is atomically
+    set to HELD with memory_order_acquire semantics, establishing a
+    synchronizes-with edge with the prior release.
+
+tspin_release(tspin_t *l) -> void
+Pre-condition: the calling thread holds the lock pointed to by l.
+  Post-condition: the lock state is atomically set to FREE with
+    memory_order_release semantics, so that all prior writes by this thread
+    happen-before any subsequent acquire of the same lock by another thread.
+Concurrency contract:
+Thread-safety: internally synchronized via per-node TTAS spinlocks with hand-over-hand
+    lock coupling.
+  Memory-ordering: tspin_acquire uses memory_order_acquire on the lock state.
+    For a concurrent insertion to be visible to this search, the tspin_release in the
+    inserting thread must use memory_order_release so that the write to
+    parent->child[d] happens-before this search's tspin_acquire on the same lock.
+    Without release semantics on the store, a concurrent insertion may not be visible
+    even after the lock is acquired.
+  Atomicity: a concurrent bst_add that inserts key may or may not be reflected in
+    the result of this bst_contains, depending on timing. However, the search never
+    observes a partially constructed node, because the hand-over-hand protocol ensures
+    a node's lock is acquired only after its parent's lock was held, and a node is
+    published only while its parent lock is held.
+  Shared-state: bst_node_t::key (read by bst_contains, written by bst_add/node_alloc),
+    bst_node_t::child[0]/child[1] (read by bst_contains, written by bst_add and
+    bst_remove), bst_node_t::lock.state (acquired and released by all traversal
+    functions).
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

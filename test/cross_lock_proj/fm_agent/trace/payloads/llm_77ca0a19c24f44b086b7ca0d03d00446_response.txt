@@ -1,0 +1,28 @@
+[POST_START]
+**Natural language post-condition**  
+After `sp_get_rlx` returns, the function has atomically loaded a complete `uintptr_t` value `v` from the shared atomic object `*a` using `memory_order_relaxed`.  
+- The returned `void *` pointer is the address component extracted from `v` (i.e., `sp_addr(v)`).  
+- If `out_stamp` was not `NULL`, the `uint8_t` object pointed to by `out_stamp` is set to the stamp component extracted from `v` (i.e., `sp_stamp(v)`). If `out_stamp` was `NULL`, `*out_stamp` is unchanged.  
+- The load of `*a` is indivisible, observing a whole stamped pointer — no partial or torn value.  
+- Because the load uses relaxed ordering:  
+  * It does **not** establish any happens‑before relationship with operations in other threads.  
+  * There is **no guarantee** that the loaded value is the most recent store visible from another thread; it could be any value that has ever been stored (or the initial value) in the modification order of `*a`.  
+- The write to `*out_stamp` is a local, non‑atomic store to a caller‑owned location; it is immediately visible to the calling thread and is irrelevant to other threads.
+
+**Formal logic**  
+Let `old(*out_stamp)` denote the value of the object pointed to by `out_stamp` before the function executes.  
+Let `ModOrder(a)` be the set of all values that have been stored (or were initial) in the modification order of `*a`.
+
+Post-condition:
+```
+∃ v : 
+   v ∈ ModOrder(a)                                            (1)
+   ∧ return_value = sp_addr(v)                                (2)
+   ∧ ( out_stamp ≠ NULL  →  *out_stamp = sp_stamp(v) )       (3)
+   ∧ ( out_stamp == NULL →  *out_stamp = old(*out_stamp) )    (4)
+   ∧ The load of *a with memory_order_relaxed is atomic and
+     does not participate in any inter‑thread happens‑before
+     arrow; hence v is not guaranteed to be the most recent
+     store by another thread.
+```
+[POST_END]

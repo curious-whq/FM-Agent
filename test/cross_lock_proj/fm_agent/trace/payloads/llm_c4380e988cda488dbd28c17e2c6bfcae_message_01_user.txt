@@ -1,0 +1,68 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void hmcslock_init(hmcs_lock_t *lock, hmcs_lock_t *parent, uint64_t threshold)
+Line 2: {
+Line 3:     assert(lock);
+Line 4:     atomic_store_explicit(&lock->tail, 0, memory_order_relaxed);
+Line 5:     lock->parent    = parent;
+Line 6:     lock->threshold = (threshold > 0) ? threshold : HMCS_THRESHOLD;
+Line 7:     atomic_store_explicit(&lock->qnode.status, HMCS_WAIT, memory_order_relaxed);
+Line 8:     atomic_store_explicit(&lock->qnode.next,   0,         memory_order_relaxed);
+Line 9: }
+```
+
+Condition A (what the code actually does):
+**Post-condition (natural language):**
+After `hmcslock_init` returns, the lock object `*lock` has been fully initialised as follows:
+- `lock->tail` contains `0`.
+- `lock->parent` holds the value of the `parent` argument.
+- `lock->threshold` is set to `threshold` if `threshold > 0`, otherwise to `HMCS_THRESHOLD`.
+- `lock->qnode.status` contains `HMCS_WAIT`.
+- `lock->qnode.next` contains `0`.
+
+Every store performed by this function — both the `atomic_store_explicit` ones and the non‑atomic assignments — uses `memory_order_relaxed` (explicitly for the atomic stores; implicitly for the non‑atomic assignments, which have no ordering semantics at all). Consequently, **none of these writes is guaranteed to be immediately visible to any other thread.** No happens‑before relationship for these fields is established by the function itself. The initialisation is safe only because the caller’s contract forbids concurrent access to the lock during initialisation. Before any other thread may safely read the lock, the caller must perform a synchronising operation (e.g., a thread‑creation with a release/acquire fence, or passing the lock pointer through a `mutex` or channel) that creates the necessary inter‑thread visibility.
+
+**Post-condition (formal logic):**
+Let `lock` be the pointer argument and `parent` the parent lock pointer. Let `s0` and `s1` denote the program state before and after the call, respectively.
+
+\[
+\begin{aligned}
+& \texttt{lock} \neq \mathtt{NULL} \\
+\land\; & \text{in state } s1: \\
+&\quad \texttt{atomic\_load(\&lock->tail)} = 0 \\
+&\quad \texttt{lock->parent} = \texttt{parent} \\
+&\quad \texttt{lock->threshold} = (\texttt{threshold} > 0) \;?\; \texttt{threshold} \;:\; \texttt{HMCS\_THRESHOLD} \\
+&\quad \texttt{atomic\_load(\&lock->qnode.status)} = \texttt{HMCS\_WAIT} \\
+&\quad \texttt{atomic\_load(\&lock->qnode.next)} = 0 \\
+\land\; & \text{The stores to } \texttt{lock->tail}, \texttt{lock->qnode.status}, \texttt{lock->qnode.next} \text{ were performed with } \texttt{memory\_order\_relaxed} \\
+\land\; & \text{The stores to } \texttt{lock->parent} \text{ and } \texttt{lock->threshold} \text{ are non‑atomic and carry no ordering constraints.} \\
+\land\; & \forall \text{ threads } T \neq \text{current thread}: \\
+&\quad \neg (\text{there exists a happens‑before edge from any of the above stores to a read by } T) \\
+&\quad \text{unless an external synchronisation operation is subsequently performed.}
+\end{aligned}
+\]
+
+Note: The assertion `lock != NULL` is guaranteed by the `assert(lock)` at Line 3; if `lock` were `NULL`, the assertion would fire, so the post‑condition only holds when execution proceeds past that line (i.e., `lock` is non‑NULL).
+
+Condition B (what the specification requires):
+- lock->tail is atomically set to 0, representing an empty MCS queue (no waiters)
+  - lock->parent is set to the caller-supplied parent pointer (NULL for a root lock; non-NULL to chain this lock into a NUMA hierarchy under parent)
+  - If threshold > 0, lock->threshold is set to threshold; otherwise lock->threshold is set to HMCS_THRESHOLD (64), the default cohort maximum
+  - lock->qnode.status is atomically set to HMCS_WAIT, marking the embedded queue node as ready for the first cohort member to enqueue in the parent's MCS queue
+  - lock->qnode.next is atomically set to 0 (no successor), indicating the embedded node has no next waiter in the parent queue
+  - The lock is fully initialized and ready for concurrent use by hmcslock_acquire and hmcslock_release
+
+Additional context:
+Concurrency contract:
+Thread-safety: none
+  Memory-ordering: all stores use memory_order_relaxed; no cross-thread ordering is established
+    between these stores and any subsequent load in another thread, which is acceptable because
+    the lock must not be used concurrently until initialization has completed and a
+    synchronizing operation (such as a thread-creation fence or mutex handoff) has been performed
+  Atomicity: each individual field store is atomic (no torn writes), but there is no atomicity
+    guarantee across multiple fields — callers must ensure no concurrent readers during initialization
+  Shared-state: lock->tail, lock->qnode.status, lock->qnode.next (initializing thread writes
+    exclusively; no concurrent readers are permitted)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

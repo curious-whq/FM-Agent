@@ -1,0 +1,11 @@
+{
+  "id": "src--unbounded_queue-h--sp_cmpxchg",
+  "source_file": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/unbounded_queue-h/sp_cmpxchg.h",
+  "function_name": "sp_cmpxchg",
+  "confirmation_status": "confirmed",
+  "attempts": 1,
+  "probe_script": "fm_agent/bug_validation/_probe_src--unbounded_queue-h--sp_cmpxchg.c",
+  "detail_file": "fm_agent/bug_validation/src--unbounded_queue-h--sp_cmpxchg.md",
+  "probe_stdout": "CONFIRMED — sp_cmpxchg does not update expected values on CAS failure\n  exp_ptr: 0x265902c0 (should be: 0x265902a0)\n  exp_stamp: 5 (should be: 3)\n",
+  "trigger_summary": "sp_cmpxchg discards the actual value of *a on CAS failure instead of communicating it back to the caller via exp_ptr and exp_stamp as the specification requires."
+}

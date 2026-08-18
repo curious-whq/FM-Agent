@@ -1,0 +1,126 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: bool bst_add(bst_t *t, int key)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     assert(key != INT_MIN && "INT_MIN is reserved for the head sentinel");
+Line 5:     bst_node_t *parent = &t->head;
+Line 6:     tspin_acquire(&parent->lock);
+Line 7:     for (;;) {
+Line 8:         int d = (key > parent->key) ? 1 : 0;
+Line 9:         bst_node_t *curr = parent->child[d];
+Line 10:         if (curr == NULL) {
+Line 11:             bst_node_t *n = node_alloc(key);
+Line 12:             parent->child[d] = n;       
+Line 13:             tspin_release(&parent->lock); 
+Line 14:             return true;
+Line 15:         }
+Line 16:         if (curr->key == key) {
+Line 17:             tspin_release(&parent->lock);
+Line 18:             return false;
+Line 19:         }
+Line 20:         tspin_acquire(&curr->lock);
+Line 21:         tspin_release(&parent->lock);
+Line 22:         parent = curr;
+Line 23:     }
+Line 24: }
+```
+
+Condition A (what the code actually does):
+After the function `bst_add` returns, the following post-conditions hold, assuming no undefined behavior from the caller (e.g., `t` valid, `key ≠ INT_MIN`) and no concurrent destruction of the tree:
+
+**1. Lock ownership.**  
+The calling thread holds no locks. Every spinlock acquired during the call has been released exactly once.
+
+**2. BST invariant.**  
+The tree reachable from `t->head.child[1]` satisfies the binary search tree ordering:
+```
+∀ n reachable from t->head.child[1] :
+    (n->child[0] ≠ NULL → ∀k ∈ keys(n->child[0]): k < n->key)
+  ∧ (n->child[1] ≠ NULL → ∀k ∈ keys(n->child[1]): n->key < k)
+  ∧ n->key ≠ INT_MIN
+```
+The sentinel node `t->head` has `key == INT_MIN`; its `child[0]` is irrelevant and is never traversed.
+
+**3. Tree modification and return value.**  
+Let `K_pre` be the set of keys in the BST (excl. `INT_MIN`) before the call, and `K_post` be that set after the call.
+
+- **If `\result == false`:**
+  `key ∈ K_pre` and `K_post = K_pre`. The tree is unmodified.
+
+- **If `\result == true` and `node_alloc` returned a non‑NULL pointer:**
+  `key ∉ K_pre` and `K_post = K_pre ∪ {key}`.  
+  A fresh node `n` has been allocated with `n->key == key`, `n->child[0] == NULL`, `n->child[1] == NULL`, and `n->lock` in the FREE state.  
+  There exists a node `parent` (the node reached by the traversal) such that `parent->child[d]` was `NULL` before the call and now equals `n`, with `d = (key > parent->key) ? 1 : 0`. The tree remains a valid BST.
+
+- **If `\result == true` and `node_alloc` returned `NULL`:**  
+  `K_post = K_pre` (the tree is unchanged). The function return value is inconsistent with the tree state – this is an **allocation‑failure bug** and violates the specification.
+
+**4. Memory ordering and cross‑thread visibility.**  
+All writes performed during the insertion case (`\result == true` with successful allocation) are ordered by a *release* store on the parent’s lock:
+   - `n->key`, `n->child[0]`, `n->child[1]` are set (inside `node_alloc`).
+   - `parent->child[d] = n` is executed before `tspin_release(&parent->lock)`.  
+These writes **happen‑before** the `memory_order_release` store that unlocks `parent->lock`.  
+**Consequence:** Any thread that later executes `tspin_acquire(&parent->lock)` (which uses `memory_order_acquire`) will **synchronize‑with** that release, establishing a *happens‑before* edge. Thus, that thread will see:
+   - the updated `parent->child[d]` pointing to the new node,
+   - the fully initialized contents of that new node.
+  
+  Without such an acquire operation on the same lock, the new value is **not** guaranteed to be visible; a concurrent read of `parent->child[d]` (e.g., a relaxed load, or an uninstrumented read outside the lock protocol) may observe a stale value.
+
+In the `\result == false` and allocation‑failure cases, no data writes are performed; the lock releases ensure only that the thread’s lock acquisition history is properly ordered.
+
+**5. Concurrency correctness.**  
+The hand‑over‑hand locking protocol guarantees that the traversal sees a consistent snapshot of the tree and that the insertion is atomic with respect to other lock‑coupling operations. Provided all threads adhere to the same lock discipline, the tree never becomes physically corrupt and no thread can observe a partially constructed node.
+
+Condition B (what the specification requires):
+- When key is not present in the tree at the start of the call: a new leaf node with
+    that key is inserted at the correct BST position, and the function returns true.
+  - When key is already present in the tree at the start of the call: the tree is
+    unmodified and the function returns false.
+  - After return, the BST ordering invariant still holds: for every node n, all keys
+    in n->child[0] are < n->key and all keys in n->child[1] are >= n->key.
+  - The new node, if inserted, is a heap-allocated bst_node_t with both child pointers
+    NULL and its lock in the FREE state.
+  - No node is ever orphaned: the new node is linked into the tree via parent->child[d]
+    only while the parent lock is held.
+  - The caller does not acquire ownership of any lock on return; all locks acquired
+    during traversal are released before return.
+
+Additional context:
+tspin_acquire(tspin_t *l) -> void
+Pre-condition: l is a valid pointer to an initialized tspin_t.
+  Post-condition: the calling thread holds the lock. The lock state is atomically
+    set to HELD with memory_order_acquire semantics, establishing a
+    synchronizes-with edge with the prior release.
+
+tspin_release(tspin_t *l) -> void
+Pre-condition: the calling thread holds the lock pointed to by l.
+  Post-condition: the lock state is atomically set to FREE with
+    memory_order_release semantics, so that all prior writes by this thread
+    happen-before any subsequent acquire of the same lock by another thread.
+
+node_alloc(int key) -> bst_node_t *
+Pre-condition: key is a valid int (key != INT_MIN).
+  Post-condition: returns a pointer to a newly heap-allocated bst_node_t with
+    the given key, both child pointers set to NULL, and lock in the FREE state.
+    Returns NULL if allocation fails.
+Concurrency contract:
+Thread-safety: internally synchronized via per-node TTAS spinlocks with hand-over-hand
+    lock coupling.
+  Memory-ordering: tspin_acquire uses memory_order_acquire on the lock state.
+    For correct publication of a newly inserted node, tspin_release must use
+    memory_order_release so that all stores performed while holding the lock
+    (node initialization, parent->child[d] = n) happen-before the next
+    tspin_acquire on the same lock. Correctness requires the release-store to
+    the lock state to synchronize-with the next acquire-load.
+  Atomicity: under concurrent access, a key inserted by one thread is eventually
+    visible to other threads traversing the tree. A thread that acquires a node's
+    lock after the insert sees the fully initialized new node. No thread sees a
+    partially constructed or unlinked node.
+  Shared-state: bst_node_t::key (written by bst_add/node_alloc, read by all
+    traversal functions), bst_node_t::child[0]/child[1] (written by bst_add and
+    bst_remove, read by all traversal functions), bst_node_t::lock.state (acquired
+    and released by all traversal functions).
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

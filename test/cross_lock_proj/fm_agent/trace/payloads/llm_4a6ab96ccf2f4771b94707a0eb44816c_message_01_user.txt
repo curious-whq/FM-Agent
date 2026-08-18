@@ -1,0 +1,111 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static void _hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     hmcs_qnode_t *pred = _hmcs_enqueue(level, qnode);
+Line 4:     if (pred == NULL) {
+Line 5:         if (level->parent != NULL) {
+Line 6:             _hmcs_acquire_real(level->parent, &level->qnode);
+Line 7:         }
+Line 8:         atomic_store_explicit(&qnode->status, HMCS_COHORT_START,
+Line 9:                               memory_order_relaxed);
+Line 10:         return;
+Line 11:     }
+Line 12:     atomic_store_explicit(&pred->next, (uintptr_t)qnode, memory_order_release);
+Line 13:     uint64_t cur;
+Line 14:     do {
+Line 15:         cur = atomic_load_explicit(&qnode->status, memory_order_acquire);
+Line 16:     } while (cur == HMCS_WAIT);
+Line 17:     if (cur != HMCS_ACQUIRE_PARENT) {
+Line 18:         return;
+Line 19:     }
+Line 20:     if (level->parent != NULL) {
+Line 21:         _hmcs_acquire_real(level->parent, &level->qnode);
+Line 22:     }
+Line 23:     atomic_store_explicit(&qnode->status, HMCS_COHORT_START,
+Line 24:                           memory_order_relaxed);
+Line 25: }
+```
+
+Condition A (what the code actually does):
+After `_hmcs_acquire_real(level, qnode)` returns, the calling thread holds the lock at the level pointed to by `level`. If the thread was the first to enter this level (returned `pred == NULL` from `_hmcs_enqueue`) or the previous holder signaled `HMCS_ACQUIRE_PARENT` through `qnode->status`, then the lock at `level->parent` (and transitively all ancestor locks) has also been recursively acquired via the same function. The thread’s `qnode` is now the **cohort leader** at this level: `qnode->status` is no longer `HMCS_WAIT` and its precise value depends on the execution path.
+
+- **Path where this thread was the only waiter** (`pred == NULL`) or it was told to acquire the parent (`cur == HMCS_ACQUIRE_PARENT`):  
+  `qnode->status` is set to `HMCS_COHORT_START` by this thread using `memory_order_relaxed`.  
+  *The relaxed store does **not** establish a happens‑before relation with any other thread; a later consumer that reads `qnode->status` with acquire will **not** synchronize with this store, and thus no prior writes of this thread (including recursive parent acquisition stores) are guaranteed to become visible through this status write alone.*
+
+- **Path where a predecessor existed and did not request parent acquisition** (`pred != NULL` and `cur != HMCS_ACQUIRE_PARENT`):  
+  `qnode->status` already holds a value ≥ `HMCS_COHORT_START` (but not `HMCS_ACQUIRE_PARENT`), written by the predecessor with **release semantics**. The acquire load at line 15 synchronizes with that release store, making all of the predecessor’s prior writes (including its critical section) visible to this thread.
+
+If a predecessor existed (`pred != NULL`), the thread published itself as the successor by atomically storing `qnode` into `pred->next` with `memory_order_release`. This release store forms a release sequence: any subsequent acquire load on `pred->next` by the predecessor will synchronize with this store, guaranteeing that all writes of the current thread (including those performed during recursive parent acquisition) become visible to the predecessor.  
+`qnode->next` remains `NULL` at the point of return — no later thread has yet linked itself as the successor of this `qnode`.
+
+**Formal logic**  
+Let `STATUS(q)` denote `q->status`, `NEXT(q)` denote `q->next`, `PARENT(l)` denote `l->parent`, and `HQNODE(l)` denote `&l->qnode`.
+
+- **Ownership**:  
+  `Locked(level)` ∧  
+  ( (pred == NULL ∨ STATUS(qnode) was HMCS_ACQUIRE_PARENT) →  
+    (PARENT(level) != NULL →  
+      (Locked(PARENT(level)) ∧ recursively same post‑condition for `HQNODE(PARENT(level))` ) )  
+
+- **Status final value**:  
+  If store by this thread:  
+    `STATUS(qnode) = HMCS_COHORT_START`  
+    ∧ store_order = relaxed  
+    ∧ ¬∃happens‑before(t1, t2) via this store.  
+  Else (status left by predecessor):  
+    `STATUS(qnode) = V` where `V ≥ HMCS_COHORT_START ∧ V ≠ HMCS_ACQUIRE_PARENT`  
+    ∧ the release‑store by the predecessor that wrote `V` synchronizes‑with the acquire‑load at line 15  
+    ∧ happens‑before(predecessor’s critical‑section writes, this thread).  
+
+- **Successor link** (when `pred != NULL`):  
+  `NEXT(pred) = qnode`  
+  ∧ store_order = release  
+  ∧ (any subsequent acquire‑load on `NEXT(pred)` that reads `qnode` synchronizes‑with this store)  
+  → happens‑before(this thread’s prior writes, predecessor).  
+
+- **Absence of own successor**:  
+  `NEXT(qnode) = NULL`  
+
+- **Relaxed store caveat**:  
+  If this thread stored `STATUS(qnode)` with relaxed, then for any remote thread `T` that later loads that field with acquire, `T` does **not** obtain a happens‑before edge to this thread’s earlier stores. In particular, a consumer observing the updated status is **not** guaranteed to see any data written before this store — such guarantees would require a release/acquire pair that is absent here.
+
+Condition B (what the specification requires):
+- Upon return, qnode has been enqueued in the MCS queue of level and the calling thread holds
+    exclusive ownership of level via qnode
+  - qnode->status >= HMCS_COHORT_START, indicating the lock has been granted
+  - If the thread was first in the MCS queue and level has a parent, the parent lock has also been
+    acquired before return
+  - If qnode->status == HMCS_ACQUIRE_PARENT on return, the thread has recursively acquired the
+    parent lock and the local status has been reset to HMCS_COHORT_START to begin a new cohort
+  - All stores performed by the previous lock holder during its critical section are visible to the
+    calling thread at the point of return
+  - At most one thread per hmcs_lock_t holds level at any time
+
+Additional context:
+_hmcs_enqueue(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> hmcs_qnode_t *
+Pre-condition: lock and qnode are non-NULL; qnode is not currently enqueued in any MCS queue
+  Post-condition: atomically inserts qnode at the tail of lock's MCS queue via CAS on
+    lock->tail; returns the predecessor qnode, or NULL if qnode is the first entry in the queue
+
+_hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode) -> void
+Pre-condition: same pre-condition as this function, applied to the given level and qnode
+  Post-condition: same post-condition as this function, applied to the given level and qnode
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the store to pred->next must use memory_order_release to publish the new
+    qnode to the predecessor and establish a synchronizes-with edge with the predecessor's
+    acquire-read of its next field; the spin-load of qnode->status must use
+    memory_order_acquire to synchronize-with the releasing thread's store to status,
+    forming the happens-before chain that makes the previous holder's critical-section
+    writes visible to the acquirer
+  Atomicity: the transition of qnode->status from HMCS_WAIT to a value >=
+    HMCS_COHORT_START is observed atomically — no thread can observe a partial or
+    intermediate status value
+  Shared-state: level->tail (all competing threads read/write via CAS in _hmcs_enqueue),
+    qnode->status (releasing thread writes, acquiring thread spin-loads), pred->next
+    (this thread writes with release, predecessor reads with acquire)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

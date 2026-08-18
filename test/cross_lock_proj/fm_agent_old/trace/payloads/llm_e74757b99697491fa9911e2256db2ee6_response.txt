@@ -1,0 +1,19 @@
+[POST_START]
+Upon return from `store_ba`, the calling thread has released both `lock_a` and `lock_b` and no longer holds any mutex. The shared variables have been updated so that `value_b` equals the argument `b` and `value_a` equals the argument `a`. Because the writes occurred before the `pthread_mutex_unlock` operations, the release semantics of the unlocks synchronize with any subsequent acquire on the same mutexes. Therefore, any other thread that later successfully acquires either `lock_a` or `lock_b` will observe the writes to both `value_b` and `value_a` — i.e., its reads of these variables will return `b` and `a` respectively. Additionally, the two assignments are performed while the calling thread holds **both** locks, so to any thread that acquires both locks (in any order) before accessing the variables, the pair of updates appears indivisible; no intermediate state (e.g., `value_b` updated but `value_a` not yet updated) is ever visible.
+
+Formal post-condition (expressed as a guarantee over the memory state and inter-thread visibility):
+
+```
+{ value_b = b  ∧  value_a = a }
+∧  released(lock_a)  ∧  released(lock_b)
+∧  ∀ T, m ∈ {a, b}. 
+     if T’s lock(m) operation acquires the mutex after the corresponding unlock(m) performed by this function
+       (i.e., T’s lock(m) reads from our unlock(m) in the modification order),
+     then all writes performed before our unlock(m) — including value_b = b and value_a = a —
+     happen before any subsequent read of value_b or value_a by T
+     (hence T observes value_b = b and value_a = a).
+∧  For any thread T that holds both lock_a and lock_b (in any order) before accessing value_b or value_a,
+     T observes the pair (value_b, value_a) = (b, a) as a single, indivisible update,
+     because the critical section ensures no interleaving with other lock‑acquisition sequences on both locks.
+```
+[POST_END]

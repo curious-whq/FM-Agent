@@ -1,0 +1,26 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include "src/treeset_bst_fine-h/tspin_init.h"
+
+tspin_t lock;
+
+void *reader_thread(void *arg)
+{
+    int s = atomic_load_explicit(&lock.state, memory_order_relaxed);
+    assert(s == 0);
+    return NULL;
+}
+
+int main()
+{
+    tspin_init(&lock);
+
+    pthread_t t;
+    pthread_create(&t, NULL, reader_thread, NULL);
+    pthread_join(t, NULL);
+
+    return 0;
+}
+[HARNESS_END]

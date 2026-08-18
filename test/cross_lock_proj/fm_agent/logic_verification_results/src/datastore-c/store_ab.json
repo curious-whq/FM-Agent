@@ -1,0 +1,28 @@
+{
+  "function": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/datastore-c/store_ab.c",
+  "verdict": "MISMATCH",
+  "gaps": {
+    "spec_claim": "- lock_a and lock_b are both unlocked; no lock is left held on any return path.\n  - value_a equals the input parameter a and value_b equals the input parameter b.\n  - The assignments to value_a and value_b are serialized with respect to any\n    concurrent store operation on the same globals: no thread can observe one\n    global updated without the other while reading with both locks held.\n  - If store_ab and store_ba are called concurrently from different threads,\n    both calls return (no indefinite blocking); the final values of value_a\n    and value_b reflect the last writer to complete.",
+    "actual_behavior": "Natural language post-condition:\nAfter `store_ab` returns, the calling thread no longer holds either `lock_a` or `lock_b`. The global variables `value_a` and `value_b` are set to the values `a` and `b`, respectively. The writes to `value_a` and `value_b` were performed while holding both mutexes and are completed before releasing either lock. The release of `lock_b` and then `lock_a` carries release semantics, making both writes visible to any thread that subsequently acquires `lock_b` or `lock_a` (with acquire semantics). Thus, a subsequent observer that acquires either lock after this function will observe `value_a == a` and `value_b == b`, assuming no intervening store under the same locks has overwritten them. The paired update is effectively atomic with respect to any observer using the same locking protocol.\n\nFormal logic post-condition (expressed over execution state and memory model):\nLet `held(M, T)` mean mutex `M` is held by thread `T`. Let `hb` denote the happens-before relation. After the function completes on thread `self`:\n- `held(lock_a, self)  held(lock_b, self)`\n- `value_a = a  value_b = b`\n- The store events `W_a: value_a = a` and `W_b: value_b = b` are sequenced-before both `U_b: unlock(lock_b)` and `U_a: unlock(lock_a)`.  \n  Because `pthread_mutex_unlock` provides release semantics, `U_b` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_b` that performs acquire, and `U_a` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_a`.  \n  Hence for any thread `T` that subsequently locks `lock_b` (or `lock_a`) and the lock acquire happens-after this functions unlock, the happens-before chain guarantees that `T`s reads of `value_a` and `value_b` will see the values `a` and `b` unless a later store (also ordered through the same mutex) has overwritten them.  \n  Consequently, under the given concurrency contract the update `(value_a, value_b) = (a, b)` is published as an atomic pair with respect to any thread that acquires either lock after this functions completion.",
+    "code_evidence": "Line 2: pthread_mutex_lock(&lock_a); Line 3: pthread_mutex_lock(&lock_b);",
+    "trigger_condition": "The lock acquisition order (first `lock_a`, then `lock_b`) is not guaranteed to avoid deadlock with a concurrently executed `store_ba` that may acquire `lock_b` before `lock_a`. This violates the specifications requirement that both `store_ab` and `store_ba` return when called concurrently, because a specific interleaving leads to circular wait and indefinite blocking."
+  },
+  "model_checker": {
+    "genmc": {
+      "enabled": true,
+      "status": "error",
+      "source": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ab_genmc_harness.c",
+      "command": [
+        "/home/whq/Desktop/code_list/FM-Agent/tools/genmc/bin/genmc/genmc",
+        "-rc11",
+        "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ab_genmc_harness.c"
+      ],
+      "returncode": 5,
+      "elapsed_sec": 0.06,
+      "stdout": "GenMC v0.17.0 (LLVM 18.1.8)\nCopyright (C) 2024 MPI-SWS. All rights reserved.\n\n",
+      "stderr": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_store_ab_genmc_harness.c:3:10: fatal error: 'src/datastore-c/store_ab.h' file not found\n    3 | #include \"src/datastore-c/store_ab.h\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~\n1 error generated.\n",
+      "summary": "GenMC exited with a non-zero status before producing a verification result.",
+      "reason": "synthesized_harness:error"
+    }
+  }
+}

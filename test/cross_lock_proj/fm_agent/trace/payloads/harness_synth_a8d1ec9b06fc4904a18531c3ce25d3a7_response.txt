@@ -1,0 +1,109 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <assert.h>
+#include <pthread.h>
+
+// Types and helpers for the unbounded queue
+typedef _Atomic uintptr_t stamped_ptr_t;
+
+typedef struct uqueue_node {
+    stamped_ptr_t next;
+    void *data;
+} uqueue_node_t;
+
+typedef void (*uqueue_reclaim_t)(uqueue_node_t *, void *);
+
+typedef struct {
+    _Atomic uintptr_t head;
+    _Atomic uintptr_t tail;
+    uqueue_node_t sentinel;
+} uqueue_t;
+
+// Encode/decode stamped pointer: pointer aligned to 16 bytes, low 4 bits are stamp
+static inline uintptr_t sp_encode(void *ptr, uint8_t stamp) {
+    return (uintptr_t)ptr | (stamp & 0xfu);
+}
+static inline void *sp_decode(uintptr_t val, uint8_t *stamp_out) {
+    *stamp_out = val & 0xfu;
+    return (void *)(val & ~(uintptr_t)0xfu);
+}
+
+// seq_cst load
+void *sp_get(_Atomic uintptr_t *a, uint8_t *stamp_out) {
+    uintptr_t val = atomic_load_explicit(a, memory_order_seq_cst);
+    return sp_decode(val, stamp_out);
+}
+
+// relaxed load (the bug trigger)
+void *sp_get_rlx(_Atomic uintptr_t *a, uint8_t *stamp_out) {
+    uintptr_t val = atomic_load_explicit(a, memory_order_relaxed);
+    return sp_decode(val, stamp_out);
+}
+
+// seq_cst CAS (returns success, does not update expected on failure)
+bool sp_cmpxchg(_Atomic uintptr_t *a, void *e_ptr, uint8_t e_stamp, void *n_ptr, uint8_t n_stamp) {
+    uintptr_t expected = sp_encode(e_ptr, e_stamp);
+    uintptr_t desired = sp_encode(n_ptr, n_stamp);
+    return atomic_compare_exchange_strong_explicit(a, &expected, desired,
+                                                   memory_order_seq_cst, memory_order_seq_cst);
+}
+
+// Include the buggy function under test
+#include "src/unbounded_queue.c"
+
+// Test harness
+#define MAGIC 0xDEADBEEF
+
+_Alignas(16) uqueue_t q;
+_Alignas(16) uqueue_node_t enq_node;
+atomic_int ready = 0;
+
+void *producer(void *arg) {
+    // Enqueue a node containing MAGIC
+    uint8_t l_stamp;
+    uqueue_node_t *last = sp_get(&q.tail, &l_stamp);
+
+    enq_node.data = (void *)MAGIC;
+    atomic_store_explicit(&enq_node.next, sp_encode(NULL, 0), memory_order_relaxed);
+
+    // Append to tail
+    bool success = false;
+    do {
+        last = sp_get(&q.tail, &l_stamp);
+        success = sp_cmpxchg(&last->next, NULL, 0, &enq_node, 0);
+    } while (!success);
+
+    // Advance tail
+    sp_cmpxchg(&q.tail, last, l_stamp, &enq_node, l_stamp + 1);
+
+    // Signal that queue is non‑empty
+    atomic_store_explicit(&ready, 1, memory_order_release);
+    return NULL;
+}
+
+void *consumer(void *arg) {
+    // Wait until the queue is known to contain at least one element
+    while (atomic_load_explicit(&ready, memory_order_acquire) == 0) {}
+    void *data = uqueue_deq(&q, NULL, NULL);
+    // If the relaxed load breaks the happens‑before chain, data may be stale
+    assert(data == (void *)MAGIC);
+    return NULL;
+}
+
+int main() {
+    // Initialize queue with a sentinel node
+    atomic_store_explicit(&q.head, sp_encode(&q.sentinel, 0), memory_order_relaxed);
+    atomic_store_explicit(&q.tail, sp_encode(&q.sentinel, 0), memory_order_relaxed);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, producer, NULL);
+    pthread_create(&t2, NULL, consumer, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    return 0;
+}
+[HARNESS_END]

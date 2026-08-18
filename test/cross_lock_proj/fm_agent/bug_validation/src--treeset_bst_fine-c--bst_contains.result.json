@@ -1,0 +1,12 @@
+{
+  "id": "src--treeset_bst_fine-c--bst_contains",
+  "source_file": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/treeset_bst_fine-c/bst_contains.c",
+  "function_name": "bst_contains",
+  "confirmation_status": "confirmed",
+  "attempts": 1,
+  "probe_script": "fm_agent/bug_validation/_probe_src--treeset_bst_fine-c--bst_contains.c",
+  "detail_file": "fm_agent/bug_validation/src--treeset_bst_fine-c--bst_contains.md",
+  "probe_stdout": "CONFIRMED — actual: 0 | expected: 1\n",
+  "trigger_summary": "bst_contains only checks next->key == key, never curr->key == key; the head sentinel's key (INT_MIN) is never matched, so bst_contains(t, INT_MIN) returns false instead of true.",
+  "genmc_trace": ""
+}

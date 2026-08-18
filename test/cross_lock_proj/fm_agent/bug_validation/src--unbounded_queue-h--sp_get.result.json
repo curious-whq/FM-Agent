@@ -1,0 +1,12 @@
+{
+  "id": "src--unbounded_queue-h--sp_get",
+  "source_file": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/unbounded_queue-h/sp_get.h",
+  "function_name": "sp_get",
+  "confirmation_status": "confirmed",
+  "attempts": 2,
+  "probe_script": "fm_agent/bug_validation/_probe_src--unbounded_queue-h--sp_get.c",
+  "detail_file": "fm_agent/bug_validation/src--unbounded_queue-h--sp_get.md",
+  "probe_stdout": "Safety violation: assertion assert(d == 1) failed at line 31. Thread C reads data = 0 (initial value) after sp_get returns stamp 2 from Thread B's store. Thread A's data = 1 (written before its seq_cst store) is not visible because sp_get's seq_cst load synchronizes only with Thread B's store (the one it reads from), not Thread A's store.",
+  "trigger_summary": "Three-thread scenario where sp_get's seq_cst load reads a value from a later store, missing synchronization with an earlier store whose prior plain write should be visible under the spec but is not under C11.",
+  "genmc_trace": "Event (3,5): ERROR at assert(d == 1). Thread C read data = 0 [INIT] after sp_get returned stamp 2 from Thread B's Wsc. Thread A's Wrlx data=1 was not visible. Coherence order on a: init -> v1(17) -> v2(34). Trace: main initializes a; thread_B stores v2; thread_C loads a (gets v2/stamp 2); thread_C reads data (gets 0); assertion fails."
+}

@@ -1,0 +1,56 @@
+Programming language: C
+
+Pre-condition:
+- level is a non-NULL pointer to an hmcs_lock_t initialized via hmcslock_init
+  - qnode is a non-NULL pointer to an hmcs_qnode_t through which the calling thread holds level
+  - The calling thread acquired level via qnode (through _hmcs_acquire_real) and has not yet released it
+  - qnode->status > HMCS_WAIT at entry, representing the current cohort pass count
+
+Code block:
+```c
+Line 1: static void _hmcs_release_real(hmcs_lock_t *level, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     uint64_t count = atomic_load_explicit(&qnode->status, memory_order_relaxed);
+Line 4:     if (count < level->threshold) {
+Line 5:         hmcs_qnode_t *succ = (hmcs_qnode_t *)atomic_load_explicit(
+Line 6:             &qnode->next, memory_order_acquire);
+Line 7:         if (succ != NULL) {
+Line 8:             atomic_store_explicit(&succ->status, count + 1U,
+Line 9:                                   memory_order_relaxed);   
+Line 10:             return;
+Line 11:         }
+Line 12:     }
+Line 13:     if (level->parent != NULL) {
+Line 14:         _hmcs_signal_local(level->parent, &level->qnode, HMCS_WAIT);
+Line 15:         atomic_store_explicit(&level->qnode.status, HMCS_WAIT,
+Line 16:                               memory_order_relaxed);
+Line 17:     }
+Line 18:     _hmcs_signal_local(level, qnode, HMCS_ACQUIRE_PARENT);
+Line 19: }
+```
+
+Additional context:
+_hmcs_signal_local(hmcs_lock_t *level, hmcs_qnode_t *qnode, uint64_t val) -> void
+Pre-condition: level and qnode are non-NULL; the calling thread ensures no concurrent
+    write to qnode->status from another context
+  Post-condition: writes val to qnode->status with memory_order_release, causing any thread
+    spinning with memory_order_acquire on qnode->status to observe the write and all
+    preceding stores performed by the calling thread
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the store to succ->status that transfers lock ownership to a successor
+    must use memory_order_release to establish a synchronizes-with edge with the successor's
+    memory_order_acquire spin on its status field in _hmcs_acquire_real; this edge is
+    required to make all stores performed during the releasing thread's critical section
+    visible to the successor. Using memory_order_relaxed for this store (as the current
+    implementation does) provides no ordering guarantee between threads, breaking the
+    happens-before chain and allowing the successor to observe stale data from the
+    protected resource.
+  Atomicity: lock ownership transitions atomically from the releasing thread to at most one
+    successor; no other thread is affected by this transition
+  Shared-state: qnode->status (releasing thread reads count), qnode->next (releasing
+    thread reads with acquire to see successor), succ->status (releasing thread writes
+    [should be release], successor spins with acquire), level->parent->qnode.status
+    (releasing thread writes HMCS_WAIT to release parent), level->qnode.status
+    (releasing thread reads/writes for parent-level signaling)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

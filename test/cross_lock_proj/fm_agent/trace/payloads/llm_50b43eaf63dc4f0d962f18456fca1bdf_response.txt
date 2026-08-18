@@ -1,0 +1,9 @@
+[CHECK_START]
+No. Under the intended valid inputs for a stamped pointer encoding—where the pointer is 16‑byte aligned (its lower 4 bits are zero) and the stamp value lies in [0, 15]—the code
+
+```c
+return ((uintptr_t)ptr) | ((uintptr_t)(stamp & UQUEUE_STAMP_MASK));
+```
+
+produces a value whose upper bits equal the original pointer, whose lower 4 bits equal the stamp, and that is non‑destructively decodable. All requirements of condition B are satisfied. There is no concrete valid input that violates the specification.
+[CHECK_END]

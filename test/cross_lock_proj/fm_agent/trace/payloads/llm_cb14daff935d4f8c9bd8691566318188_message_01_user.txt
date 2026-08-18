@@ -1,0 +1,35 @@
+Programming language: C
+
+Pre-condition:
+- lock is non-NULL and was initialized via hmcslock_init
+  - qnode is non-NULL and is the qnode through which the calling thread holds lock
+  - The calling thread acquired lock on behalf of qnode (via hmcslock_acquire) and has not yet released it
+
+Code block:
+```c
+Line 1: void hmcslock_release(hmcs_lock_t *lock, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     assert(lock && qnode);
+Line 4:     _hmcs_release_real(lock, qnode);
+Line 5: }
+```
+
+Additional context:
+_hmcs_release_real(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+Pre-condition: lock and qnode are non-NULL; qnode currently holds lock; the calling
+    thread must have exclusive ownership of lock via qnode
+  Post-condition: performs the actual MCS queue tail update, successor detection, cohort
+    pass-count management, and recursive parent release; satisfies the same post-condition
+    as hmcslock_release
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the store to a successor's status that transfers lock ownership must
+    use memory_order_release to establish a synchronizes-with edge with the successor's
+    memory_order_acquire spin on status. Without this edge, the successor may observe
+    stale state from the releasing thread's critical section.
+  Atomicity: lock ownership transitions atomically from the releasing thread to at most
+    one successor; concurrent release of a different lock or concurrent acquire does not
+    interfere with this transition
+  Shared-state: lock->tail (enqueuers CAS, dequeuers read), qnode->next (predecessor
+    writes, successor reads), successor->status (releaser writes, successor spins)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

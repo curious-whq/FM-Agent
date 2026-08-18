@@ -1,0 +1,28 @@
+{
+  "function": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/extracted_functions/src/unbounded_queue-h/sp_cmpxchg.h",
+  "verdict": "MISMATCH",
+  "gaps": {
+    "spec_claim": "- Atomically reads the current value of *a. If that value equals sp_encode(exp_ptr, exp_stamp), then writes sp_encode(new_ptr, new_stamp) to *a and returns true. Otherwise, writes the pointer portion of the current *a value into *exp_ptr, the stamp portion into *exp_stamp, and returns false.\n  - The read-modify-write is a single indivisible operation: no intervening store to *a can be observed between the compare and the store.\n  - Both success and failure paths execute with memory_order_seq_cst ordering.\n  - On failure, the updated *exp_ptr and *exp_stamp reflect a consistent snapshot of *a taken atomically during the CAS attempt.\n  - The return value unambiguously indicates whether the exchange occurred.",
+    "actual_behavior": "**Natural language post-condition:**\n\nAfter `sp_cmpxchg` returns:\n\n- If the return value is `true`, then at the point of the atomic compare-and-exchange the value of `*a` was exactly `sp_encode(exp_ptr, exp_stamp)`.  The CAS atomically wrote `sp_encode(new_ptr, new_stamp)` into `*a`.  This store is performed with `memory_order_seq_cst` ordering: it participates in the single total order over all `seq_cst` operations on `*a`, synchronizes with all subsequent `seq_cst` loads of `*a`, and thus becomes visible to those loads.\n\n- If the return value is `false`, then `*a` was not equal to `sp_encode(exp_ptr, exp_stamp)`; the CAS did not modify `*a`.  The load performed by the failed CAS is a `memory_order_seq_cst` load  it observes a value stored by some earlier `seq_cst` store (in the total order) and leaves `*a` unchanged.  The callers supplied `exp_ptr` and `exp_stamp` remain unmodified; the actual value of `*a` is not returned.\n\nIn both cases the operation is indivisible: no other thread can write to `*a` between the compare and the exchange.\n\n**Formal logic post-condition:**\n\nDefine  \n`exp_val  sp_encode(exp_ptr, exp_stamp)`  \n`new_val  sp_encode(new_ptr, new_stamp)`  \nLet `ret` be the functions return value.\n\n```\n( ret = true )  \n    ( old(*a) = exp_val    *a = new_val  \n      the store to *a is a memory_order_seq_cst release,\n      synchronizing with any subsequent memory_order_seq_cst load of *a\n      that reads new_val or a later value )\n\n( ret = false ) \n    ( old(*a)  exp_val    *a = old(*a)  \n      the load of *a during the failed CAS is memory_order_seq_cst,\n      reading the value written by the last seq_cst store to *a that\n      precedes it in the seq_cst total order )\n```\nHere `old(*a)` denotes the value of `*a` immediately before the atomic CAS at line 7.  \nAll statements about the memory order follow the C11 memory model: `memory_order_seq_cst` provides a single total order over all such operations on `*a`, and a successful CAS forms a release-acquire chain with subsequent seq_cst loads.",
+    "code_evidence": "Line 1: static inline bool sp_cmpxchg(stamped_ptr_t *a,\nLine 2:                         void *exp_ptr, uint8_t exp_stamp,\nLine 3:                         void *new_ptr, uint8_t new_stamp)\nLine 4: {\nLine 5:     uintptr_t exp = sp_encode(exp_ptr, exp_stamp);\nLine 6:     uintptr_t val = sp_encode(new_ptr, new_stamp);\nLine 7:     return atomic_compare_exchange_strong_explicit(\nLine 8:         a, &exp, val, memory_order_seq_cst, memory_order_seq_cst);\nLine 9: }",
+    "trigger_condition": "The specification requires that when the CAS fails (the current value of `*a` does not equal `sp_encode(exp_ptr, exp_stamp)`), the function must write the pointer portion of the actual `*a` into `*exp_ptr` and the stamp portion into `*exp_stamp`, then return `false`. The implementation only performs the CAS and discards the actual value stored in the local `exp` variable. It never writes anything to the callers locations that `exp_ptr` points to or that `exp_stamp` would point to. Therefore, the on-failure updates mandated by the specification are absent. A concrete counterexample exists: whenever the CAS fails, the returned `false` is not accompanied by the required updates, making the behavior deviate from the specification."
+  },
+  "model_checker": {
+    "genmc": {
+      "enabled": true,
+      "status": "error",
+      "source": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_sp_cmpxchg_genmc_harness.c",
+      "command": [
+        "/home/whq/Desktop/code_list/FM-Agent/tools/genmc/bin/genmc/genmc",
+        "-rc11",
+        "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_sp_cmpxchg_genmc_harness.c"
+      ],
+      "returncode": 5,
+      "elapsed_sec": 0.039,
+      "stdout": "GenMC v0.17.0 (LLVM 18.1.8)\nCopyright (C) 2024 MPI-SWS. All rights reserved.\n\n",
+      "stderr": "/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_sp_cmpxchg_genmc_harness.c:7:10: fatal error: 'src/unbounded_queue.h' file not found\n    7 | #include \"src/unbounded_queue.h\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~\n1 error generated.\n",
+      "summary": "GenMC exited with a non-zero status before producing a verification result.",
+      "reason": "synthesized_harness:error"
+    }
+  }
+}

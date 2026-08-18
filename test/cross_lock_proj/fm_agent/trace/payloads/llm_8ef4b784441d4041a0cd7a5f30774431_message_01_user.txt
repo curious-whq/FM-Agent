@@ -1,0 +1,30 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static void node_free_all(bst_node_t *n)
+Line 2: {
+Line 3:     if (!n) return;
+Line 4:     node_free_all(n->child[0]);
+Line 5:     node_free_all(n->child[1]);
+Line 6:     free(n);
+Line 7: }
+```
+
+Condition A (what the code actually does):
+Post-condition (natural language): All nodes in the BST subtree rooted at the argument `n` have been deallocated. The memory they occupied is no longer valid for access. The caller’s copy of the pointer `n` retains its original value but now points to freed memory. Memory outside the subtree is untouched in its allocation status, but any pointer (e.g., in a parent node) that previously pointed into this subtree becomes a dangling pointer. No other part of the program state is modified. Since no other thread concurrently accessed the subtree, no thread holds a live reference to the freed nodes.
+
+Post-condition (formal logic):
+Let `R(n, H_pre)` be the set of nodes reachable from `n` in the pre‑state heap `H_pre`. In the post‑state heap `H_post`:
+- ∀p ∈ R(n, H_pre) : allocated_H_post(p) = false.
+- ∀q ∉ R(n, H_pre) : allocated_H_post(q) = allocated_H_pre(q), and if allocated, the contents of q are unchanged except that any pointer field that held an address p ∈ R(n, H_pre) now holds that same address, but p is no longer allocated (dangling).
+- The value of `n` is unchanged: n_post = n_pre.
+- No new allocations: ∀p : allocated_H_post(p) = true ⇒ allocated_H_pre(p) = true.
+- The rest of the state (global variables, call stack, etc.) is identical to the pre‑state.
+
+Condition B (what the specification requires):
+- If n is NULL, the call returns immediately with no effect.
+  - Otherwise, every heap-allocated bst_node_t in the subtree rooted at n is freed.
+    After return, all memory that was reachable from n at entry is deallocated.
+
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

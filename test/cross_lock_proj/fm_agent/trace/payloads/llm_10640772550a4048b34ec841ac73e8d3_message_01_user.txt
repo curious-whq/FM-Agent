@@ -1,0 +1,71 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static hmcs_qnode_t *_hmcs_enqueue(hmcs_lock_t *level, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     atomic_store_explicit(&qnode->status, HMCS_WAIT, memory_order_relaxed);
+Line 4:     atomic_store_explicit(&qnode->next,   0,         memory_order_relaxed);
+Line 5:     uintptr_t prev = atomic_exchange_explicit(
+Line 6:         &level->tail, (uintptr_t)qnode, memory_order_seq_cst);
+Line 7:     return (hmcs_qnode_t *)prev;
+Line 8: }
+```
+
+Condition A (what the code actually does):
+After `_hmcs_enqueue` returns:
+
+- The return value `prev` is the previous tail of the MCS queue for `level`, as it was before the atomic exchange. If the queue was empty, `prev == NULL`; otherwise `prev` points to the node that was at the tail and is still linked in the queue (its `next` pointer has not yet been updated to point to `qnode` by this call).
+- The new tail of `level` is `qnode`. Formally: `atomic_load_explicit(&level->tail, memory_order_seq_cst) == (uintptr_t)qnode`.
+- The fields of the newly enqueued node are initialised:
+  * `atomic_load_explicit(&qnode->status, memory_order_relaxed) == HMCS_WAIT`
+  * `atomic_load_explicit(&qnode->next, memory_order_relaxed) == 0`
+  Both stores were performed with `memory_order_relaxed`. Therefore, **these stores are NOT guaranteed to be immediately visible to other threads**. Their visibility depends on subsequent synchronisation established by the broader protocol.
+- The atomic exchange on `level->tail` used `memory_order_seq_cst`. This provides full sequential consistency:
+  * All seq_cst operations on `level->tail` across all threads form a single total order. The exchange installs `qnode` as the tail in an indivisible step, and every concurrent enqueuer or dequeuer operating on `level` will observe a well-defined queue order consistent with their program order.
+  * The exchange acts as a **release** store for `level->tail`. Consequently, all writes that happened-before the exchange in this thread (including the relaxed stores to `qnode->status` and `qnode->next`) are guaranteed to become visible to any thread that subsequently loads `level->tail` with **memory_order_acquire** (or stronger) and observes the value `qnode`.
+  * Therefore, a consumer thread that reads the new tail `qnode` via an acquire load (e.g., another enqueuer loading the tail, or a dequeuer that later observes `qnode` through a chain of acquire/release sequences) is **guaranteed to observe** the initial writes `qnode->status == HMCS_WAIT` and `qnode->next == 0`, provided the reader’s synchronisation chain includes the release of this exchange.
+- The previous tail’s `next` field is not modified by this function. The thread that enqueued `prev` will later link `qnode` by storing `qnode` into `prev->next`. That store is typically performed with release semantics, which then synchronises with a subsequent acquire operation in the dequeuing thread, ensuring the dequeuer sees the correct `status` of `qnode`. The relaxed initialisation stores in this function participate in that protocol through the ordering established by the release store in the predecessor.
+- The node `qnode` is now enqueued and must not be re-used or enqueued elsewhere until it has been fully dequeued (its `status` changed from `HMCS_WAIT` by a dequeuing operation).
+
+Formal summary (using C11 atomic semantics):
+
+```
+prev = atomic_exchange_explicit(&level->tail, qnode, memory_order_seq_cst);
+```
+
+- `prev ∈ {NULL, pointer to hmcs_qnode_t}`
+- `atomic_load_explicit(&level->tail, memory_order_seq_cst) == (uintptr_t)qnode`
+- `atomic_load_explicit(&qnode->status, memory_order_relaxed) == HMCS_WAIT`
+- `atomic_load_explicit(&qnode->next, memory_order_relaxed) == 0`
+- The store-release of the exchange synchronises with any acquire load on `level->tail` that sees `qnode`. Hence:
+  * If another thread performs `acquire_load(&level->tail)` and observes `qnode`, then it must also observe `qnode->status == HMCS_WAIT` and `qnode->next == 0` (even though those stores were relaxed).
+- Because the stores to `qnode->status` and `qnode->next` are relaxed, without the synchronisation provided by the exchange release, no immediate visibility is guaranteed. Other threads that do not synchronise with the exchange (e.g., those accessing `qnode` via a bare relaxed load) may see stale values.
+
+Condition B (what the specification requires):
+- qnode->status is set to HMCS_WAIT and qnode->next is set to NULL, establishing
+    qnode as a waiting node in level's MCS queue
+  - qnode is atomically installed as the new tail of level's MCS wait queue
+  - The returned value is the previous tail of the queue: zero (NULL) if the queue
+    was empty before this call, or a pointer to the predecessor hmcs_qnode_t that
+    is now immediately ahead of qnode in the queue
+  - The atomic exchange on level->tail provides a total order with respect to all
+    other seq_cst operations on the same variable, ensuring every concurrent
+    enqueuer and dequeuer observes a consistent queue order
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the atomic exchange on level->tail uses memory_order_seq_cst,
+    which guarantees a single total order across all threads performing seq_cst
+    operations; every concurrent enqueuer and dequeuer on the same hmcs_lock_t
+    observes a well-defined queue order that is consistent with program order
+    in every participating thread
+  Atomicity: qnode is installed as the queue tail in one indivisible atomic step;
+    any thread reading level->tail sees either the old tail (before this call)
+    or the new tail (qnode), never a partial or inconsistent pointer value
+  Shared-state: level->tail (all competing enqueuers and dequeuers read/write
+    via atomic exchange and CAS), qnode->status (this thread writes HMCS_WAIT;
+    other threads read), qnode->next (this thread writes NULL; the thread that
+    finds qnode as its predecessor later writes its own qnode pointer here)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

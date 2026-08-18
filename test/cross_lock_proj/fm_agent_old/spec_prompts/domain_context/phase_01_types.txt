@@ -1,0 +1,44 @@
+## Phase 1 — Shared Data Store with Cross-Lock Mutexes
+
+### Types
+
+#### `pthread_mutex_t lock_a, lock_b` (global)
+- Type: `pthread_mutex_t`
+- Initialization: `PTHREAD_MUTEX_INITIALIZER` (static default mutex attributes)
+- Valid states: unlocked, locked (by exactly one thread at a time)
+- Used to protect `value_a` and `value_b` respectively
+
+#### `int value_a, value_b` (global)
+- Type: `int`
+- Valid range: all `int` values (platform-dependent, typically [-2^31, 2^31-1])
+- Default value: `0`
+- Access: only written inside a critical section protected by the corresponding mutex
+
+### Function Signatures
+
+```c
+void store_ab(int a, int b);
+void store_ba(int b, int a);
+```
+
+### Function Specifications
+
+#### `store_ab(int a, int b)`
+- **Precondition**: `lock_a` and `lock_b` are not held by the calling thread
+- **Lock order**: acquires `lock_a` first, then `lock_b`
+- **Behavior**: Sets `value_a = a`, `value_b = b`
+- **Postcondition**: Both mutexes are released; `value_a == a` and `value_b == b`
+
+#### `store_ba(int b, int a)`
+- **Precondition**: `lock_a` and `lock_b` are not held by the calling thread
+- **Lock order**: acquires `lock_b` first, then `lock_a`
+- **Behavior**: Sets `value_b = b`, `value_a = a`
+- **Postcondition**: Both mutexes are released; `value_b == b` and `value_a == a`
+
+### Phase Invariants
+
+1. **Lock release invariant**: Every successful lock acquisition has a corresponding unlock before the function returns. No mutex is left locked on function exit.
+2. **Atomic pair update**: Within each function, both `value_a` and `value_b` are updated in a single critical section (both locks held).
+3. **Cross-lock ordering conflict**: `store_ab` acquires `lock_a` then `lock_b`; `store_ba` acquires `lock_b` then `lock_a`. This creates a circular wait condition when both functions execute concurrently — a classic deadlock hazard.
+4. **No reentrant locking**: Neither function recursively acquires a mutex it already holds.
+5. **Initialization invariant**: Mutexes and shared values are statically initialized before any function is called.

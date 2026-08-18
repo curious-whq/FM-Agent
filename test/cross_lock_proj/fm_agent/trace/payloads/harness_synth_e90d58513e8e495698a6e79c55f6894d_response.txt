@@ -1,0 +1,73 @@
+[HARNESS_START]
+```c
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdint.h>
+
+// Minimal type definitions needed by the tested function
+typedef struct hmcs_qnode {
+    _Atomic struct hmcs_qnode *next;
+    _Atomic uint64_t           status;
+} hmcs_qnode_t;
+
+typedef struct hmcs_lock {
+    _Atomic uintptr_t tail;
+} hmcs_lock_t;
+
+// Include the function under test
+#include "src/hmcslock-c/_hmcs_signal_local.c"
+
+// Shared state for the test
+hmcs_lock_t  lock;
+hmcs_qnode_t qnode;
+hmcs_qnode_t succ;
+int          shared_data = 0;
+
+// Thread 1: signaler (lock holder)
+void *signaler_thread(void *arg)
+{
+    hmcs_qnode_t *q = (hmcs_qnode_t *)arg;
+    shared_data = 1;                              // critical-section write
+    _hmcs_signal_local(&lock, q, 42);             // release lock, signal successor
+    return NULL;
+}
+
+// Thread 2: successor waiting on status
+void *successor_thread(void *arg)
+{
+    hmcs_qnode_t *s = (hmcs_qnode_t *)arg;
+    while (atomic_load_explicit(&s->status, memory_order_acquire) != 42) {
+        /* spin */
+    }
+    // The release store in _hmcs_signal_local synchronizes with this acquire load,
+    // making shared_data == 1 visible.
+    assert(shared_data == 1);
+    return NULL;
+}
+
+int main(void)
+{
+    // Initialize atomic members
+    atomic_init(&qnode.next, NULL);
+    atomic_init(&qnode.status, 0);
+    atomic_init(&succ.next, NULL);
+    atomic_init(&succ.status, 0);
+    atomic_init(&lock.tail, (uintptr_t)&qnode);
+
+    // Enqueue successor: the enqueuing thread (here simulated by main) writes
+    // qnode->next with release, which will synchronize with the acquire load
+    // inside _hmcs_signal_local.
+    atomic_store_explicit(&qnode.next, &succ, memory_order_release);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, signaler_thread, &qnode);
+    pthread_create(&t2, NULL, successor_thread, &succ);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    return 0;
+}
+```
+[HARNESS_END]

@@ -1,0 +1,152 @@
+{
+  "phase": 4,
+  "phase_name": "Unbounded Lock-Free MPMC Queue",
+  "total_functions": 9,
+  "total_layers": 3,
+  "layers": [
+    {
+      "layer": 0,
+      "functions": [
+        {
+          "name": "src::unbounded_queue-c::uqueue_deq",
+          "file": "extracted_functions/src/unbounded_queue-c/uqueue_deq.c",
+          "unit": "unbounded_queue",
+          "phase4_callers": [],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_cmpxchg",
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_cmpxchg",
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ]
+        },
+        {
+          "name": "src::unbounded_queue-c::uqueue_enq",
+          "file": "extracted_functions/src/unbounded_queue-c/uqueue_enq.c",
+          "unit": "unbounded_queue",
+          "phase4_callers": [],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_cmpxchg",
+            "src::unbounded_queue-h::sp_encode",
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_cmpxchg",
+            "src::unbounded_queue-h::sp_encode",
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ]
+        },
+        {
+          "name": "src::unbounded_queue-c::uqueue_init",
+          "file": "extracted_functions/src/unbounded_queue-c/uqueue_init.c",
+          "unit": "unbounded_queue",
+          "phase4_callers": [],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_encode"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_encode"
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 1,
+      "functions": [
+        {
+          "name": "src::unbounded_queue-h::sp_cmpxchg",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_cmpxchg.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-c::uqueue_deq",
+            "src::unbounded_queue-c::uqueue_enq"
+          ],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_encode"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_encode"
+          ]
+        },
+        {
+          "name": "src::unbounded_queue-h::sp_get",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_get.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-c::uqueue_deq",
+            "src::unbounded_queue-c::uqueue_enq"
+          ],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_addr",
+            "src::unbounded_queue-h::sp_stamp"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_addr",
+            "src::unbounded_queue-h::sp_stamp"
+          ]
+        },
+        {
+          "name": "src::unbounded_queue-h::sp_get_rlx",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_get_rlx.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-c::uqueue_deq",
+            "src::unbounded_queue-c::uqueue_enq"
+          ],
+          "phase4_callees": [
+            "src::unbounded_queue-h::sp_addr",
+            "src::unbounded_queue-h::sp_stamp"
+          ],
+          "all_callees": [
+            "src::unbounded_queue-h::sp_addr",
+            "src::unbounded_queue-h::sp_stamp"
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "functions": [
+        {
+          "name": "src::unbounded_queue-h::sp_addr",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_addr.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ],
+          "phase4_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::unbounded_queue-h::sp_encode",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_encode.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-c::uqueue_enq",
+            "src::unbounded_queue-c::uqueue_init",
+            "src::unbounded_queue-h::sp_cmpxchg"
+          ],
+          "phase4_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::unbounded_queue-h::sp_stamp",
+          "file": "extracted_functions/src/unbounded_queue-h/sp_stamp.h",
+          "unit": "unbounded_queue",
+          "phase4_callers": [
+            "src::unbounded_queue-h::sp_get",
+            "src::unbounded_queue-h::sp_get_rlx"
+          ],
+          "phase4_callees": [],
+          "all_callees": []
+        }
+      ]
+    }
+  ]
+}

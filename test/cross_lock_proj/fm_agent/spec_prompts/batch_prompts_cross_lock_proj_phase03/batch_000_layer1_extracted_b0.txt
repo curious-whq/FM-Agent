@@ -1,0 +1,149 @@
+You are generating behavioral specifications for Phase 3, Layer 1.
+
+Language: c. Spec comment style: `// [SPEC]`.
+
+Read fm_agent/spec_prompts/system_prompt.md FIRST for the mandatory spec format rules.
+Read: fm_agent/spec_prompts/domain_context/engine_overview.txt
+Read: fm_agent/spec_prompts/domain_context/phase_03_types.txt
+
+## KEY RULES
+- Describe WHAT the function guarantees, NOT HOW it implements it
+- Do NOT name internal helper calls, loop structure, or data layout decisions
+- Do NOT enumerate members of sets - describe the GOVERNING RULE
+- Specs describe INTENDED CORRECT behavior per the domain (see domain files)
+- ALL files below exist in fm_agent/extracted_functions/ - read and process each one
+
+## EARLIER-LAYER CALLER SPECS
+#### src::hmcslock-c::hmcslock_acquire
+
+// [SPEC]
+// Unit: src/hmcslock.c
+//
+// hmcslock_acquire(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+//
+// Pre-condition:
+//   - lock is a non-NULL pointer to an hmcs_lock_t that has been initialized via hmcslock_init
+//   - qnode is a non-NULL pointer to an hmcs_qnode_t that is not currently used by any other concurrent operation
+//   - qnode->status is HMCS_WAIT at entry (the caller must reinitialize the qnode before reusing it across acquire/release cycles)
+//
+// Post-condition:
+//   - Upon return, the calling thread holds exclusive ownership of lock
+//   - qnode->status >= HMCS_COHORT_START, indicating the lock has been granted to this thread
+//   - At most one thread per hmcs_lock_t holds the lock at any time (mutual exclusion)
+//   - If the lock has a non-NULL parent pointer and the cohort is exhausted (qnode->status == HMCS_ACQUIRE_PARENT), the parent lock is also acquired and this thread participates in the parent's MCS queue
+//   - All stores performed by the previous lock holder in its critical section are visible to this thread (happens-before the return of this call)
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: the store to qnode->status by the releasing thread that grants the lock
+//     must use memory_order_release; the spin-load of qnode->status by the acquiring thread
+//     must use memory_order_acquire, together establishing the synchronizes-with edge that
+//     makes the previous holder's critical-section writes visible. If either side uses
+//     memory_order_relaxed, the happens-before chain is broken and the acquirer may observe
+//     stale data from the protected resource.
+//   Atomicity: the lock grant (qnode->status transitioning from HMCS_WAIT to a value >=
+//     HMCS_COHORT_START) is an atomic observation — no thread can observe a partial
+//     or intermediate status value
+//   Shared-state: lock->tail (all competing threads read/write via CAS), qnode->status
+//     (releasing thread writes, acquiring thread spin-loads), qnode->next (enqueued
+//     successor writes, predecessor reads)
+// [SPEC]
+
+#### src::hmcslock-c::hmcslock_release
+
+// [SPEC]
+// Unit: src/hmcslock-c/hmcslock_release.c
+//
+// hmcslock_release(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+//
+// Pre-condition:
+//   - lock is non-NULL and was initialized via hmcslock_init
+//   - qnode is non-NULL and is the qnode through which the calling thread holds lock
+//   - The calling thread acquired lock on behalf of qnode (via hmcslock_acquire) and has not yet released it
+//
+// Post-condition:
+//   - The calling thread no longer holds lock and qnode->status is not HMCS_WAIT
+//   - If a successor qnode exists in lock's MCS wait queue:
+//       - If the cohort pass count has not reached threshold - 1: the successor receives
+//         the lock directly by having its status set to the incremented pass count
+//       - If the cohort pass count equals threshold - 1: the successor's status is set to
+//         HMCS_ACQUIRE_PARENT, the successor will acquire the parent lock, and the releasing
+//         thread recursively releases the parent level
+//   - If no successor exists, the lock becomes available for acquisition by any thread
+//   - At most one thread (the successor, if any) transitions from waiting to holding the
+//     lock or acquiring the parent as a result of this call; no other thread is affected
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: the store to a successor's status that transfers lock ownership must
+//     use memory_order_release to establish a synchronizes-with edge with the successor's
+//     memory_order_acquire spin on status. Without this edge, the successor may observe
+//     stale state from the releasing thread's critical section.
+//   Atomicity: lock ownership transitions atomically from the releasing thread to at most
+//     one successor; concurrent release of a different lock or concurrent acquire does not
+//     interfere with this transition
+//   Shared-state: lock->tail (enqueuers CAS, dequeuers read), qnode->next (predecessor
+//     writes, successor reads), successor->status (releaser writes, successor spins)
+// [SPEC]
+
+## CALLEE EXPECTATIONS FROM CALLERS
+### What callers expect from src::hmcslock-c::_hmcs_acquire_real:
+#### According to src::hmcslock-c::hmcslock_acquire:
+// _hmcs_acquire_real(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+//   Pre-condition: lock and qnode are valid, non-NULL; qnode is not in concurrent use;
+//     qnode->status is HMCS_WAIT
+//   Post-condition: upon return, qnode has been enqueued in the MCS queue and either the
+//     lock is granted to qnode locally (qnode->status >= HMCS_COHORT_START) or the
+//     thread has recursively acquired the parent lock after cohort exhaustion
+//     (qnode->status == HMCS_ACQUIRE_PARENT)
+
+### What callers expect from src::hmcslock-c::_hmcs_release_real:
+#### According to src::hmcslock-c::hmcslock_release:
+// _hmcs_release_real(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+//   Pre-condition: lock and qnode are non-NULL; qnode currently holds lock; the calling
+//     thread must have exclusive ownership of lock via qnode
+//   Post-condition: performs the actual MCS queue tail update, successor detection, cohort
+//     pass-count management, and recursive parent release; satisfies the same post-condition
+//     as hmcslock_release
+
+## FUNCTIONS (2 total - process ALL)
+### 1. fm_agent/extracted_functions/src/hmcslock-c/_hmcs_acquire_real.c
+  Earlier-layer callers: src::hmcslock-c::hmcslock_acquire
+### 2. fm_agent/extracted_functions/src/hmcslock-c/_hmcs_release_real.c
+  Earlier-layer callers: src::hmcslock-c::hmcslock_release
+
+## SPEC FORMAT (prepend to file, preserving source code below)
+
+The exact format every specced file must start with:
+
+// [SPEC]
+// Unit: <file path relative to repo root>
+//
+// <FunctionName>(<params>) -> <ReturnType>
+//
+// Pre-condition:
+//   - ...
+//
+// Post-condition:
+//   - ...
+// [SPEC]
+
+// [INFO]
+// <callee_name>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [SPLIT]
+// <another_callee>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [INFO]
+
+If the function has no callees: '<comment> (no callees)' between the [INFO] markers.
+
+## PROCESS
+For each function:
+1. Read the extracted file
+2. Read caller expectations above - what do callers NEED from this function?
+3. Write a behavioral spec describing WHAT it guarantees (not HOW)
+4. Write the COMPLETE file with [SPEC] and [INFO] blocks prepended, then UNCHANGED source
+5. Use the Write tool to save the complete file

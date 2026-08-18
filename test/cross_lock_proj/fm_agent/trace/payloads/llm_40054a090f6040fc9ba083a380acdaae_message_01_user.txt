@@ -1,0 +1,59 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void uqueue_init(uqueue_t *q)
+Line 2: {
+Line 3:     assert(q);
+Line 4:     assert(((uintptr_t)&q->sentinel & UQUEUE_STAMP_MASK) == 0
+Line 5:            && "sentinel node must be stamp-aligned");
+Line 6:     atomic_store_explicit(&q->sentinel.next, sp_encode(NULL, 0),
+Line 7:                           memory_order_relaxed);
+Line 8:     uintptr_t s = sp_encode(&q->sentinel, 0);
+Line 9:     atomic_store_explicit(&q->head, s, memory_order_relaxed);
+Line 10:     atomic_store_explicit(&q->tail, s, memory_order_relaxed);
+Line 11: }
+```
+
+Condition A (what the code actually does):
+Natural language post-condition:
+After `uqueue_init` completes successfully (both assertions hold), the queue `q` is initialized to an empty state:
+- The atomic variable `q->sentinel.next` holds the value `sp_encode(NULL, 0)`, i.e., an encoded null pointer with stamp 0.
+- The atomic variable `q->head` holds the value `sp_encode(&q->sentinel, 0)`, i.e., an encoded pointer to the sentinel node with stamp 0.
+- The atomic variable `q->tail` holds the same value `sp_encode(&q->sentinel, 0)`.
+
+All three stores were performed with `memory_order_relaxed`, so they provide no inter‑thread ordering guarantees. The new values are **not** guaranteed to be immediately visible to other threads. The caller is responsible for establishing a happens‑before edge (e.g., via a release store, thread creation, or a fence) before any other thread accesses `q`. Once that edge is established, the entire queue state becomes visible as a consistent snapshot to all other threads.
+
+No other shared state is modified by this function.
+
+Formal post-condition:
+Given the pre-condition that `q` is non‑null and `&q->sentinel` is stamp‑aligned, after the function returns:
+
+```
+atomic_load_explicit(&q->head, memory_order_relaxed) =
+    sp_encode(&q->sentinel, 0)
+ ∧
+atomic_load_explicit(&q->tail, memory_order_relaxed) =
+    sp_encode(&q->sentinel, 0)
+ ∧
+atomic_load_explicit(&q->sentinel.next, memory_order_relaxed) =
+    sp_encode(NULL, 0)
+ ∧
+   (no other shared state is modified).
+```
+
+Memory-model remark: Because the writes are `memory_order_relaxed`, they do not contribute to any happens‑before ordering. A consumer thread that loads `head` or `tail` with an acquire operation is not yet guaranteed to see these values; the caller must first publish `q` with release semantics (or stronger) to ensure the initialization writes become visible before any access from other threads.
+
+Condition B (what the specification requires):
+- q->sentinel.next is a stamped pointer encoding NULL with stamp 0, representing the end of the queue
+  - q->head is a stamped pointer encoding &q->sentinel with stamp 0
+  - q->tail is a stamped pointer encoding &q->sentinel with stamp 0
+  - The queue is in the canonical empty state: both head and tail point to the sentinel node, and the sentinel has no successor
+
+Additional context:
+Concurrency contract:
+Thread-safety: none
+  Memory-ordering: all stores use memory_order_relaxed, providing no ordering guarantee between threads; the caller must establish a happens-before edge (e.g., via a release store, thread create, or memory fence) before any other thread accesses q
+  Atomicity: after uqueue_init returns and q is published with full memory ordering by the caller, the entire queue state (head, tail, sentinel.next) is visible as a consistent snapshot to all threads
+  Shared-state: q->head (init writes, enq/deq read+write), q->tail (init writes, enq reads+writes, deq reads), q->sentinel.next (init writes, enq reads+writes, deq reads)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

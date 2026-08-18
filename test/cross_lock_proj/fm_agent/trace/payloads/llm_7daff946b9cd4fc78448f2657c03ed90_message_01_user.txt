@@ -1,0 +1,31 @@
+Programming language: C
+
+Pre-condition:
+- l is a valid pointer to an initialized tspin_t.
+  - The calling thread holds l (its prior tspin_acquire on l has returned
+    and it has not yet called tspin_release on l since that acquisition).
+
+Code block:
+```c
+Line 1: static inline void tspin_release(tspin_t *l)
+Line 2: {
+Line 3:     atomic_store_explicit(&l->state, 0, memory_order_relaxed);
+Line 4: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free (a single atomic store, always completes in
+    bounded steps regardless of other thread activity)
+  Memory-ordering: correct implementation requires memory_order_release on
+    the store to l->state, so that critical-section writes (e.g.,
+    parent->child[d] = new_node in bst_add) happen-before the next
+    tspin_acquire on l. The current implementation uses
+    memory_order_relaxed, which provides no ordering guarantee between
+    threads — a subsequent acquirer may observe stale values for writes
+    performed under this lock.
+  Atomicity: the store to l->state is atomic; no thread observes a
+    partially written state value.
+  Shared-state: l->state (written by tspin_release, read by all threads
+    spinning in tspin_acquire)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

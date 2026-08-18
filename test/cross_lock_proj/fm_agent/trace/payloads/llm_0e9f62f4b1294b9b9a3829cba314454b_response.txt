@@ -1,0 +1,23 @@
+[CHECK_START]
+Yes. The code does not check whether the key stored in the current node (starting with the sentinel head) equals the search key; it only checks the key of a child node after following a pointer. If the head node itself holds the target key and has no child with that key, the function returns false even though the head's key was examined and matches the argument. This violates the specification that “Returns true iff key equals the key of some node in the tree at the time that node is examined during the traversal.”
+
+**Concrete counterexample**
+- Tree `t`: `t->head.key = 5`, `t->head.child[0] = NULL`, `t->head.child[1] = NULL` (the tree contains only the head node with key 5). No other nodes exist.
+- Call: `bst_contains(&t, 5)`.
+- Execution:
+  - Line 4: `curr = &t->head`.
+  - Line 5: acquire head lock.
+  - Line 7: `d = (5 > 5) ? 1 : 0` → `d = 0`.
+  - Line 8: `next = curr->child[0]`, which is `NULL`.
+  - Line 9-11: `next == NULL`, so release lock and return `false`.
+- Specification requires `true` because the head node is in the tree, its key is 5, and that key is examined during the traversal (Line 7 reads `curr->key` and compares it). The code’s omission of an equality check on the current node causes a false negative.
+[CHECK_END]
+
+[STMT_START]
+Line 7:         int d = (key > curr->key) ? 1 : 0;
+Line 13:         if (next->key == key) {
+[STMT_END]
+
+[REASON_START]
+The equality test is performed only on the child node (`next->key`), never on the current node `curr`. Hence a key stored in the very first node (the head sentinel) is never matched, even when it equals the search key. The specification requires a true result whenever the examined node’s key matches the argument, regardless of whether that node is the head or a descendant. This missing check causes a concrete violation.
+[REASON_END]

@@ -1,0 +1,75 @@
+[POST_START]
+**Natural language post-condition**
+
+After `_hmcs_signal_local` returns, the calling thread has released ownership of the HMCS lock `level`. There are two exclusive outcomes:
+
+1. **No successor exists at unlock time and the lock becomes free**  
+   If the initial load of `qnode->next` yielded `NULL` and the sequential‑consistency compare‑and‑exchange (`CAS`) on `level->tail` succeeded (i.e., it changed the value from `qnode` to `0`), then:
+   - `level->tail` equals `0` (the store was performed with `memory_order_seq_cst`).
+   - `qnode->next` remains `NULL`.
+   - No store to any successor’s `status` field is performed.
+   - The calling thread no longer holds the lock and no other thread will be handed lock ownership.
+
+2. **A successor exists (immediately or appears after spinning)**  
+   Otherwise, a successor node `succ` is observed (either the initial load saw a non‑NULL pointer, or the `CAS` failed and the function spin‑waits until `qnode->next` becomes non‑NULL). In this case:
+   - `qnode->next` points to the successor node `succ` (the pointer is not further modified by this function).
+   - The successor’s `status` field is set to `val`. The store uses `memory_order_release`, which *synchronizes‑with* any subsequent `memory_order_acquire` load of `succ->status` that sees `val`. Consequently, all prior stores of the releasing thread (including any writes performed in a critical section) *happen‑before* any operations in the successor thread that follow that acquire load; the successor is guaranteed to observe those stores.
+   - If the `CAS` on `level->tail` was attempted, it left `level->tail` unchanged because it failed; the variable’s value after return is not further constrained by this function, but `level->tail` was not equal to `qnode` at the point of the `CAS`.
+   - The calling thread has relinquished the lock to `succ`.
+
+In both scenarios, the `qnode` provided by the caller is no longer used to represent an owned lock, and the function does not access `qnode` or `level` after it returns.
+
+**Formal logic**
+
+```
+POST-CONDITION:
+(
+  // Case 1: no successor and successful CAS on tail
+  ( atomic_load_explicit(&qnode->next, memory_order_acquire) == NULL
+    ∧
+    atomic_compare_exchange_strong_explicit(
+        &level->tail, &(uintptr_t){ (uintptr_t)qnode }, 0,
+        memory_order_seq_cst, memory_order_seq_cst
+    ) == true )
+  ⇒
+  ( level->tail == 0                                           // seq_cst store
+    ∧ qnode->next == NULL
+    ∧ ∀ p : hmcs_qnode_t*,  p->status is not modified by this thread
+  )
+)
+∧
+(
+  // Case 2: a successor is present (either initially or after spinning)
+  ( succ = atomic_load_explicit(&qnode->next, memory_order_acquire);  succ ≠ NULL )
+  ∨
+  ( atomic_load_explicit(&qnode->next, memory_order_acquire) == NULL
+    ∧ atomic_compare_exchange_strong_explicit(
+          &level->tail, &(uintptr_t){ (uintptr_t)qnode }, 0,
+          memory_order_seq_cst, memory_order_seq_cst
+      ) == false
+    ∧ ∃ succ_final : hmcs_qnode_t* .
+        succ_final = (hmcs_qnode_t*) atomic_load_explicit(
+                         &qnode->next, memory_order_relaxed
+                     )   // after spin‑wait, succ_final ≠ NULL
+    )
+  ⇒
+  let succ = (the non‑NULL pointer last loaded from qnode->next before the status store) in
+  (  // (the spin loop ensures succ is the current value of qnode->next)
+     qnode->next == succ
+     ∧ *((uint64_t *)&succ->status) == val
+     ∧ The store to succ->status was executed with memory_order_release
+         → it synchronizes‑with any subsequent memory_order_acquire load of succ->status
+           that observes val.
+         → All stores performed by the calling thread before this function call
+           (including those in any critical section protected by this lock)
+           happen‑before any operations in the successor thread that occur after
+           that acquire load.
+     ∧ ( if the CAS on level->tail was attempted, then
+           at the CAS point level->tail ≠ (uintptr_t)qnode ∧ the CAS did not modify level->tail;
+           after return, level->tail may hold any value consistent with the concurrent execution,
+           but it is not equal to (uintptr_t)qnode.
+       )
+  )
+)
+```
+[POST_END]

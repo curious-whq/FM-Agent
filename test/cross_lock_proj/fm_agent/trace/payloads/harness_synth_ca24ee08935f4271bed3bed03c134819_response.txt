@@ -1,0 +1,37 @@
+[HARNESS_START]
+#include <pthread.h>
+#include <assert.h>
+#include "src/datastore-c/store_ab.h"
+
+pthread_mutex_t lock_a = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t lock_b = PTHREAD_MUTEX_INITIALIZER;
+int value_a = 0;
+int value_b = 0;
+
+void *writer(void *arg) {
+    (void)arg;
+    store_ab(1, 2);
+    return NULL;
+}
+
+void *reader(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&lock_b);
+    int va = value_a;
+    int vb = value_b;
+    pthread_mutex_unlock(&lock_b);
+    assert((va == 0 && vb == 0) || (va == 1 && vb == 2));
+    return NULL;
+}
+
+int main() {
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, writer, NULL);
+    pthread_create(&t2, NULL, reader, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    pthread_mutex_destroy(&lock_a);
+    pthread_mutex_destroy(&lock_b);
+    return 0;
+}
+[HARNESS_END]

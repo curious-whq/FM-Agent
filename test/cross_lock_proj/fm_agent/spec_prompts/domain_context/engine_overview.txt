@@ -1,0 +1,98 @@
+ENGINE OVERVIEW — cross_lock_proj
+================================
+
+This project is a concurrent C test corpus for verifying FM-Agent's Hoare-style
+reasoning and GenMC model-checking pipeline. It contains four independent,
+self-contained modules, each implementing a classic concurrent data structure
+with intentionally planted correctness bugs (incorrect memory ordering).
+
+No module imports or calls any other module. Each one is a standalone unit.
+
+ARCHITECTURE — Four Independent Modules
+---------------------------------------
+
+Phase 1: Shared Data Store with Cross-Lock Mutexes (datastore)
+  - Global state: two int values (value_a, value_b) protected by two
+    pthread_mutex_t locks (lock_a, lock_b).
+  - Two functions: store_ab and store_ba, each locks both mutexes before
+    writing both values. The two functions acquire locks in opposite order
+    (a→b vs b→a), creating a circular-wait deadlock when called concurrently.
+  - Concurrency mechanism: POSIX pthread mutexes (non-recursive).
+  - Planted bug: deadlock from cross-lock ordering.
+
+Phase 2: Fine-Grained Locked BST Set (treeset_bst_fine)
+  - A binary search tree set with integer keys. Thread-safety is provided by
+    per-node TTAS (test-and-test-and-set) spinlocks with hand-over-hand
+    (lock-coupling) locking.
+  - A sentinel head node with key INT_MIN anchors the tree; all real keys
+    are > INT_MIN and live in head.child[1].
+  - Operations: bst_init, bst_destroy, bst_add, bst_remove, bst_contains.
+  - BST invariant: for any node n, all keys in n->child[0] < n->key and
+    all keys in n->child[1] >= n->key.
+  - Lock coupling invariant: a node's lock is acquired before its parent's
+    lock is released. This guarantees no thread observes partial modifications.
+  - Concurrency mechanism: C11 stdatomic (_Atomic int) spinlocks.
+  - Planted bug: tspin_release writes lock state with memory_order_relaxed
+    instead of memory_order_release, breaking the synchronizes-with edge
+    needed to make a newly inserted node visible to the next acquirer.
+
+Phase 3: Hierarchical MCS Lock (hmcslock)
+  - A NUMA-aware hierarchical MCS (Mellor-Crummey and Scott) queued lock.
+    Threads at the same NUMA level form a cohort. Within a cohort the lock
+    passes locally via a counter; after threshold local handoffs, control
+    returns to the parent level.
+  - Each lock has a tail pointer (for MCS queue insertion), a parent pointer
+    (NULL for root), an embedded qnode for the lock's own spot in the parent
+    queue, and a threshold (default 64).
+  - A qnode has a status word and a next pointer. Status encodes:
+      HMCS_WAIT (0)           = thread waiting
+      HMCS_COHORT_START (1)   = lock granted, fresh cohort begins
+      [2, threshold-1]        = cohort pass count
+      HMCS_ACQUIRE_PARENT (UINT64_MAX) = cohort exhausted, acquire parent
+  - Operations: hmcslock_init, hmcslock_acquire, hmcslock_release.
+  - Concurrency mechanism: C11 stdatomic (_Atomic uint64_t, _Atomic uintptr_t).
+  - Planted bug: in _hmcs_release_real, the write to succ->status that hands
+    the lock to a local successor uses memory_order_relaxed instead of
+    memory_order_release, breaking the synchronizes-with the successor's
+    acquire-spin on status.
+
+Phase 4: Unbounded Lock-Free MPMC Queue (unbounded_queue)
+  - An unbounded lock-free multi-producer multi-consumer queue based on the
+    Michael-Scott algorithm. Uses CAS-based enqueue/dequeue with stamp-based
+    ABA prevention.
+  - Nodes are 16-byte aligned. The lower 4 bits of each node pointer carry
+    an ABA-prevention stamp; the upper bits hold the aligned pointer.
+  - The queue embeds a sentinel node (the dummy head). head always points to
+    a node; tail may lag but always points to a reachable node.
+  - Memory management is caller-controlled: enq receives pre-allocated nodes;
+    deq passes retired nodes to a reclaim callback.
+  - Key macros: sp_encode (pack pointer + stamp), sp_addr (extract pointer),
+    sp_stamp (extract stamp), sp_get (seq_cst load), sp_get_rlx (relaxed load),
+    sp_cmpxchg (seq_cst CAS).
+  - Operations: uqueue_init, uqueue_enq, uqueue_deq.
+  - Concurrency mechanism: C11 stdatomic (_Atomic uintptr_t) stamped pointers.
+  - Planted bug: uqueue_deq reads first->next with sp_get_rlx (relaxed)
+    instead of sp_get (seq_cst), breaking the happens-before chain from the
+    enqueuer's data write (plain store) to the dequeuer's data read.
+
+GLOBAL CONVENTIONS
+------------------
+- Language: C (C11) with POSIX threads.
+- All modules use _Atomic (C11 stdatomic) for concurrent state except
+  datastore, which uses pthread_mutex_t.
+- No dynamic memory allocation inside datastore, hmcslock, or uqueue_init.
+  treeset_bst_fine uses malloc/free for tree nodes.
+- All modules are header-only in terms of types: the .h file defines all
+  types, inline helpers, and public API signatures.
+- The project has no build system, no main(), and no test harnesses in src/.
+  It is a pure library corpus for analysis.
+- Every module contains exactly one intentionally planted concurrency bug
+  related to insufficient memory ordering (release/acquire/seq_cst required,
+  relaxed used instead).
+
+PIPELINE DATA FLOW (FM-Agent)
+------------------------------
+  1. Setup/Extraction → phases.json, extracted functions per file, domain context
+  2. Spec Generation → [SPEC]/[INFO] blocks with pre-/post-conditions
+  3. Logic Verification → block post-condition checks against specs
+  4. Bug Validation + GenMC → harness synthesis, model-checking for C modules

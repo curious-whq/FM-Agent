@@ -1,0 +1,37 @@
+[POST_START]
+### Natural language post-condition
+The function returns `true` if and only if, during its hand‑over‑hand traversal, it read a node whose `key` field equals the argument `key`. The read of that node’s key occurred while the search held the parent’s lock, which was acquired with `memory_order_acquire`; this establishes a synchronizes‑with edge with any prior `memory_order_release` that published the node. Therefore, a concurrent insertion that published the key using a release store on the parent’s lock *before* this search’s acquire of that same lock is guaranteed to be observed (the function will return `true`). Conversely, if the function returns `false`, no such node was observed during the traversal; however, a concurrent insertion may have completed without the required ordering or after the pertinent lock acquisition, in which case the key may still be absent from the search’s view.  
+
+When the function returns, **no locks are held** (every acquired lock has been released), and the BST structure (nodes, keys, child pointers) is **not modified** by this call. Any modifications made by other threads concurrently are subject to the same lock‑coupling protocol and memory‑ordering rules.
+
+### Formal logic
+Let  
+
+- `V` be the set of all `bst_node_t` objects accessible from `t->head.child[1]` before the call.  
+- `\result` be the boolean return value.  
+- `happens_before(ev₁, ev₂)` denote the standard happens‑before relation in the C11 memory model.  
+- `publish(N)` be the event of writing a pointer to node `N` into its parent’s `child` array under the parent’s lock, followed by a `tspin_release` on that parent’s lock.  
+- `search_acquire(L)` be an event where the search acquires lock `L` with `memory_order_acquire`.  
+
+The post‑condition holds at every return point:
+
+1. **Lock state**  
+   `∀ node in V: node->lock is not held by the current thread`.
+
+2. **No own modifications**  
+   The values of `key` and `child[0..1]` of any node, and the topology of `V`, are unchanged by this function. (Concurrent changes by other threads are not constrained by this post‑condition except as noted below.)
+
+3. **Return value semantics**  
+   - `\result == true  ⇒`  
+     ∃ `N ∈ V` such that `N->key == key` ∧ the search executed `next = curr->child[d]` where `curr` is `N`’s parent, while holding `curr->lock` *after* a `search_acquire(curr->lock)`, and then read `N->key`.  
+     Moreover, for every `publish(N)` event that reached the parent’s lock, if that event’s `tspin_release` **happens‑before** the search’s `search_acquire(curr->lock)`, then the search observes `N`.
+   - `\result == false ⇒`  
+     For every node `curr` visited and every direction `d` taken, the read of `curr->child[d]` either gave `NULL` or a node `next` with `next->key != key`, and the traversal eventually reached a `NULL` child, leading to the `return false`. Thus, at the moment each parent lock was held, the subtree reached by that child pointer did not contain a node with `key`.  
+     In terms of visibility, no `publish(N)` with `N->key == key` happened‑before the corresponding `search_acquire` that would have covered the insertion point.
+
+4. **Memory‑ordering consequences**  
+   Because the search uses `memory_order_acquire` on every lock it acquires, and because concurrent inserts/removes must use `memory_order_release` on the same locks to become visible, the following holds:  
+   - If an insertion of `key` is performed by another thread and the releasing `tspin_release` on the parent’s lock **happens‑before** this search’s `tspin_acquire` of that lock, the search *will* observe the inserted node (`\result == true`).  
+   - If `\result == false`, no such happens‑before edge exists for any insertion of `key` that would have been reachable through the acquired locks.
+
+[POST_END]

@@ -1,0 +1,165 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: bool bst_remove(bst_t *t, int key)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     assert(key != INT_MIN);
+Line 5:     bst_node_t *parent = &t->head;
+Line 6:     bst_node_t *curr   = NULL;
+Line 7:     tspin_acquire(&parent->lock);
+Line 8:     for (;;) {
+Line 9:         int d = (key > parent->key) ? 1 : 0;
+Line 10:         curr  = parent->child[d];
+Line 11:         if (curr == NULL) {
+Line 12:             tspin_release(&parent->lock);
+Line 13:             return false;
+Line 14:         }
+Line 15:         tspin_acquire(&curr->lock);
+Line 16:         if (curr->key == key)
+Line 17:             break;
+Line 18:         tspin_release(&parent->lock);
+Line 19:         parent = curr;
+Line 20:     }
+Line 21:     bst_node_t *left  = curr->child[0];
+Line 22:     bst_node_t *right = curr->child[1];
+Line 23:     int d = (key > parent->key) ? 1 : 0;
+Line 24:     if (left == NULL || right == NULL) {
+Line 25:         bst_node_t *child = (left != NULL) ? left : right;
+Line 26:         parent->child[d] = child;
+Line 27:         tspin_release(&curr->lock);
+Line 28:         tspin_release(&parent->lock);
+Line 29:         free(curr);
+Line 30:         return true;
+Line 31:     }
+Line 32:     tspin_acquire(&right->lock);
+Line 33:     if (right->child[0] == NULL) {
+Line 34:         curr->key      = right->key;
+Line 35:         curr->child[1] = right->child[1];
+Line 36:         tspin_release(&right->lock);
+Line 37:         tspin_release(&curr->lock);
+Line 38:         tspin_release(&parent->lock);
+Line 39:         free(right);
+Line 40:         return true;
+Line 41:     }
+Line 42:     bst_node_t *succ_p = right;
+Line 43:     bst_node_t *succ   = right->child[0];
+Line 44:     tspin_acquire(&succ->lock);
+Line 45:     while (succ->child[0] != NULL) {
+Line 46:         bst_node_t *tmp = succ->child[0];
+Line 47:         tspin_acquire(&tmp->lock);
+Line 48:         tspin_release(&succ_p->lock);
+Line 49:         succ_p = succ;
+Line 50:         succ   = tmp;
+Line 51:     }
+Line 52:     curr->key         = succ->key;
+Line 53:     succ_p->child[0]  = succ->child[1];
+Line 54:     tspin_release(&succ->lock);
+Line 55:     tspin_release(&succ_p->lock);
+Line 56:     tspin_release(&curr->lock);
+Line 57:     tspin_release(&parent->lock);
+Line 58:     free(succ);
+Line 59:     return true;
+Line 60: }
+```
+
+Condition A (what the code actually does):
+## Post-condition for `bst_remove`
+
+After the function returns, the program state satisfies the following, split into the caller-observed view and the visibility to other threads.
+
+### 1. Return value and calling thread’s view
+
+On return,
+- **Return value** is `true` if and only if the key `key` was present in the BST (in the calling thread’s observation) at the moment the function began its critical traversal; otherwise `false`.
+- **Locks**: the calling thread holds no spin locks on any tree node. Every lock acquired during the execution has been released.
+- **Tree reachability (calling thread)**:
+  - If `key` was found and removed (`true`):
+    - The node that contained `key` (let it be `curr`) has been unlinked from the tree rooted at `t->head`. In the calling thread’s local view of memory (i.e., following child pointers from `t->head`), `curr` is no longer reachable.
+    - If `curr` had 0 or 1 children, `parent->child[d]` is updated to point to the non-null child (or `NULL`). `curr` and its subtree apart from the adopted child are no longer reachable.
+    - If `curr` had 2 children, one of two sub‑cases occurs:
+        * Right child `right` has no left child: `curr->key` is overwritten with `right->key`, `curr->child[1]` set to `right->child[1]`. The `right` node is unlinked and no longer reachable. Its memory is freed.
+        * Otherwise, the in‑order successor `succ` (the leftmost descendant of `right`) is found. `curr->key` becomes `succ->key`, and `succ_p->child[0]` is updated to `succ->child[1]` (linking past `succ`). `succ` is unlinked and freed.
+    - In all cases the node(s) removed from the tree are freed via `free()`. Their memory is deallocated; any access to them after the function returns is undefined behaviour.
+  - If `key` was not present (`false`):
+    - No tree node was modified, no node was unlinked, no memory freed. The tree seen by the calling thread is identical to its state before the call.
+- **BST invariant (calling thread)**: In the calling thread’s view, the reachable tree from `t->head` (i.e., as determined by normal load instructions after the return) is a valid BST. For every node `n` reachable:
+  - All keys in `n->child[0]` are strictly less than `n->key`.
+  - All keys in `n->child[1]` are greater than or equal to `n->key`.
+  - The sentinel `t->head` has `key = INT_MIN` and its `child[1]` leads to the actual root (all keys ≥ `INT_MIN`). No node has `key == INT_MIN` (true by construction).
+- **Memory safety (calling thread)**: no dangling pointer is dereferenced by the calling thread. All freed nodes are no longer reachable from the tree structure seen by the caller.
+
+### 2. Cross‑thread visibility and memory ordering (critical correctness note)
+
+The lock release functions (`tspin_release`) are implemented with `memory_order_relaxed`. As specified in the concurrency contract, this does **not** establish a happens‑before relation with subsequent `tspin_acquire` attempts by other threads.
+
+- **Writes that are not guaranteed visible**: Every store to a shared node field (e.g., `parent->child[d]`, `succ_p->child[0]`, `curr->key`, `curr->child[1]`) is followed only by relaxed lock releases. Therefore there is **no guarantee** that any other thread will ever observe these updates, even after successfully acquiring the corresponding lock.
+- **Consequence for other threads**:
+  - A thread that executes a lookup, insertion, or removal after this call may read stale pointers or keys. In particular, it may observe the `child` pointer that still points to a node that has been freed, or may see the old key value.
+  - If another thread follows a stale pointer to a freed node, it will access deallocated memory, which is a data race and results in undefined behaviour.
+  - The BST invariant and the completeness of the removal are **not** guaranteed to hold from the perspective of any other thread.
+- **Only local visibility**: The calling thread’s own subsequent (non‑atomic) accesses will see the updates it performed, because (on most architectures) store‑load forwarding within a single thread ensures that. However, this is an implementation detail, not a standard guarantee; formally the program exhibits a data race on the tree state if no other synchronisation is used.
+
+### Formal logic
+
+Let the initial (pre‑call) state of the shared tree be `T0`. Let `obs(T, thread)` denote the tree reachable from `t->head` as observed by `thread` following standard loads. Let `keys(T)` be the multiset of keys in the nodes of reachable tree `T`.
+
+**Return value**:
+
+```
+(ret == true)  ⇔  (key ∈ keys(obs(T0, caller)))
+```
+In other words, the return is `true` exactly when `key` was present in the caller’s initial observation of the tree.
+
+**Lock ownership** (caller thread):
+
+```
+∀ n ∈ Nodes_reachable_from(t->head) . ¬holds_lock(caller, &n->lock)
+```
+
+**Caller-visible tree changes** (`ret == true` case):
+
+There exists a tree `T1` (caller’s local view after release) such that:
+- `T1` is a valid BST satisfying the invariant (ordering as described).
+- `keys(T1) = keys(T0) \ {key}`.
+- The node that contained `key` is not in `T1`; instead either its single child takes its place, or the key of the successor has been moved and the successor node unlinked.
+- The removed node(s) have been `free`d.
+
+If `ret == false`, `obs(T, caller)` remains equal to `obs(T0, caller)`.
+
+**Visibility to other threads**:
+
+For any other thread `T` and any subsequent point in time, the value loaded from a shared field that was modified by this function (e.g., `parent->child[d]`, `succ_p->child[0]`, `curr->key`) when `T` eventually acquires the corresponding lock:
+
+- **There is no guarantee** that `T` will see the updated value. The load may return the old value (pre‑modification) or a torn/inconsistent value if the store was non‑atomic (though here it is assumed non‑atomic plain stores, which are not atomic at all — see C11 data races).  
+- Because plain stores (not even relaxed atomics) are used for child pointers and keys, and no release fence/atomic store is present, the operations constitute a **data race** with any concurrent access that is not protected by the same exclusive access protocol.  
+- Therefore, `T` may observe `T0`, a partial update, or freed memory, leading to undefined behaviour.
+
+In formal terms, there is **no** happens‑before relation `hb(this_thread_release, T_acquire)` for any lock release associated with the modified node’s parent; thus the C memory model does not guarantee that the writes are visible, and any concurrent read of the modified fields is a data race.
+
+Condition B (what the specification requires):
+- If key was present in the tree before the call: key is removed, the BST ordering invariant is preserved for all remaining nodes, the memory of the removed node is freed, and returns true
+  - If key was not present in the tree before the call: the tree is unmodified (same set of keys, same structure) and returns false
+  - All locks acquired during traversal are released before returning
+  - No dangling references remain in the tree: any node whose memory is freed has been unlinked from all parent/child pointers before the free
+  - The sentinel head node is never freed or removed
+
+Additional context:
+tspin_acquire(tspin_t *l) -> void
+Pre-condition: l is non-null and the calling thread does not already hold l
+  Post-condition: l->state == HELD and the calling thread holds the lock; any stores by the previous holder that were visible via a release on l are now visible to this thread
+
+tspin_release(tspin_t *l) -> void
+Pre-condition: l is non-null and the calling thread holds l
+  Post-condition: l->state == FREE; all prior writes by this thread are published (depending on the memory ordering used for the store)
+
+free(void *ptr) -> void
+Pre-condition: ptr is non-null and was previously returned by malloc; ptr has been unlinked from all reachable data structures and no other thread holds a reference to it
+  Post-condition: the memory at ptr is deallocated; any access to *ptr after this call is undefined behavior
+Concurrency contract:
+Thread-safety: lock-guarded
+  Memory-ordering: the tspin_release call that follows the unlinking of a removed node from its parent must provide memory_order_release to publish the modification to the next acquirer of the parent lock. The implementation uses memory_order_relaxed, which does not establish a synchronizes-with edge with the next tspin_acquire and is insufficient for correctness.
+  Atomicity: a removal is serializable with respect to concurrent insertions, removals, and lookups — another thread either observes the key as fully present (with its subtree intact) or fully absent (unlinked), never a partially spliced tree
+  Shared-state: all bst_node_t nodes reachable from t->head, specifically each node's key (written by bst_add/bst_remove, read by all operations), child[0]/child[1] pointers (written by bst_add/bst_remove, read by all operations), and lock.state (written by acquirer/releaser, read by concurrent acquirers)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

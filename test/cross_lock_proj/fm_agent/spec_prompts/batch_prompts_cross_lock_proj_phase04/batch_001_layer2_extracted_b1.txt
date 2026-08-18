@@ -1,0 +1,105 @@
+You are generating behavioral specifications for Phase 4, Layer 2.
+
+Language: h. Spec comment style: `// [SPEC]`.
+
+Read fm_agent/spec_prompts/system_prompt.md FIRST for the mandatory spec format rules.
+Read: fm_agent/spec_prompts/domain_context/engine_overview.txt
+Read: fm_agent/spec_prompts/domain_context/phase_04_types.txt
+
+## KEY RULES
+- Describe WHAT the function guarantees, NOT HOW it implements it
+- Do NOT name internal helper calls, loop structure, or data layout decisions
+- Do NOT enumerate members of sets - describe the GOVERNING RULE
+- Specs describe INTENDED CORRECT behavior per the domain (see domain files)
+- ALL files below exist in fm_agent/extracted_functions/ - read and process each one
+
+## EARLIER-LAYER CALLER SPECS
+#### src::unbounded_queue-h::sp_get
+
+// [SPEC]
+// Unit: src/unbounded_queue.h
+//
+// sp_get(stamped_ptr_t *a, uint8_t *out_stamp) -> void *
+//
+// Pre-condition:
+//   - a is non-NULL and points to a valid _Atomic uintptr_t
+//   - out_stamp is either NULL or points to a valid uint8_t
+//
+// Post-condition:
+//   - Atomically loads the value of *a with memory_order_seq_cst ordering.
+//   - Returns the pointer portion of the loaded stamped value: the aligned address with the lower UQUEUE_STAMP_BITS bits masked to zero.
+//   - If out_stamp is non-NULL, writes the stamp portion (the lower UQUEUE_STAMP_BITS bits) of the loaded value into *out_stamp.
+//   - The returned pointer is a valid node address if *a contained an encoded node pointer at the time of the load.
+//   - The seq_cst load synchronizes-with all prior seq_cst stores or CAS writes to *a: any plain (non-atomic) stores that happened-before a seq_cst store to *a are visible to the caller after this load returns.
+//   - The load returns a consistent snapshot: the pointer and stamp belong to the same atomic value of *a.
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: the load uses memory_order_seq_cst, providing total ordering with respect to all other seq_cst operations on *a across threads. The load participates in the single total order S of all seq_cst operations and synchronizes-with any seq_cst store or CAS to *a that is ordered before it in S.
+//   Atomicity: the load reads a coherent snapshot of *a — the returned pointer and stamp correspond to a single value that existed at some point in the modification order of *a. No tearing: all bits of the uintptr_t are read in a single atomic access.
+//   Shared-state: *a (all threads may read and write)
+// [SPEC]
+
+#### src::unbounded_queue-h::sp_get_rlx
+
+// [SPEC]
+// Unit: src/unbounded_queue.h
+//
+// sp_get_rlx(stamped_ptr_t *a, uint8_t *out_stamp) -> void *
+//
+// Pre-condition:
+//   - a is non-NULL and points to a valid _Atomic uintptr_t (stamped_ptr_t)
+//
+// Post-condition:
+//   - Returns a void pointer corresponding to the upper bits (address portion) of the _Atomic uintptr_t at *a, loaded atomically with memory_order_relaxed
+//   - If out_stamp is non-NULL, writes the lower UQUEUE_STAMP_BITS bits of the loaded value into *out_stamp
+//   - The returned pointer is 16-byte aligned if the stamped_ptr_t at *a was encoded from a properly aligned pointer
+//   - The load is atomic with respect to other atomic operations on *a: the caller either sees a fully written stamped pointer value or a prior one, never a torn read
+//   - The load provides no inter-thread ordering guarantees: a subsequent plain (non-atomic) read of memory written by another thread before that thread's release or seq_cst store to *a may observe stale values, because memory_order_relaxed does not establish a synchronizes-with or happens-before relationship
+//
+// Concurrency-contract:
+//   Thread-safety: lock-free
+//   Memory-ordering: no ordering guarantee between threads — the atomic_load_explicit with memory_order_relaxed reads the current value of *a atomically but does not participate in any release/acquire or seq_cst total order; the caller cannot rely on this load to make visible any non-atomic stores that were ordered before a release or seq_cst store to *a in another thread
+//   Atomicity: the load of the uintptr_t value at *a is indivisible under concurrent writes to *a — the caller observes a complete stamped pointer encoding, not a partially updated value
+//   Shared-state: reads the _Atomic uintptr_t at *a (any thread may write); writes *out_stamp (caller-local, not shared)
+// [SPEC]
+
+## FUNCTIONS (1 total - process ALL)
+### 1. fm_agent/extracted_functions/src/unbounded_queue-h/sp_stamp.h
+  Earlier-layer callers: src::unbounded_queue-h::sp_get, src::unbounded_queue-h::sp_get_rlx
+
+## SPEC FORMAT (prepend to file, preserving source code below)
+
+The exact format every specced file must start with:
+
+// [SPEC]
+// Unit: <file path relative to repo root>
+//
+// <FunctionName>(<params>) -> <ReturnType>
+//
+// Pre-condition:
+//   - ...
+//
+// Post-condition:
+//   - ...
+// [SPEC]
+
+// [INFO]
+// <callee_name>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [SPLIT]
+// <another_callee>(<params>) -> <ReturnType>
+//   Pre-condition: ...
+//   Post-condition: ...
+// [INFO]
+
+If the function has no callees: '<comment> (no callees)' between the [INFO] markers.
+
+## PROCESS
+For each function:
+1. Read the extracted file
+2. Read caller expectations above - what do callers NEED from this function?
+3. Write a behavioral spec describing WHAT it guarantees (not HOW)
+4. Write the COMPLETE file with [SPEC] and [INFO] blocks prepended, then UNCHANGED source
+5. Use the Write tool to save the complete file

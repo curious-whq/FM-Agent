@@ -1,0 +1,3 @@
+[CHECK_START]
+No violation found. The code implements exactly the requirements of the specification. It atomically loads a uintptr_t with memory_order_relaxed, extracts the address portion via sp_addr (which, by design, preserves the alignment guarantee when the original pointer was properly aligned), and conditionally writes the stamp bits into *out_stamp. Both the code's actual behavior and the specification agree on relaxed-ordering semantics (no happens‑before, no inter‑thread ordering guarantees) and atomicity (no torn reads). There is no concrete input or interleaving where the code's behavior would deviate from the specification.
+[CHECK_END]

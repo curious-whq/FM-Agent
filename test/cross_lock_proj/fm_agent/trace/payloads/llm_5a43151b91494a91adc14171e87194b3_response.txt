@@ -1,0 +1,47 @@
+[POST_START]
+After the function `bst_add` returns, the following post-conditions hold, assuming no undefined behavior from the caller (e.g., `t` valid, `key ≠ INT_MIN`) and no concurrent destruction of the tree:
+
+**1. Lock ownership.**  
+The calling thread holds no locks. Every spinlock acquired during the call has been released exactly once.
+
+**2. BST invariant.**  
+The tree reachable from `t->head.child[1]` satisfies the binary search tree ordering:
+```
+∀ n reachable from t->head.child[1] :
+    (n->child[0] ≠ NULL → ∀k ∈ keys(n->child[0]): k < n->key)
+  ∧ (n->child[1] ≠ NULL → ∀k ∈ keys(n->child[1]): n->key < k)
+  ∧ n->key ≠ INT_MIN
+```
+The sentinel node `t->head` has `key == INT_MIN`; its `child[0]` is irrelevant and is never traversed.
+
+**3. Tree modification and return value.**  
+Let `K_pre` be the set of keys in the BST (excl. `INT_MIN`) before the call, and `K_post` be that set after the call.
+
+- **If `\result == false`:**
+  `key ∈ K_pre` and `K_post = K_pre`. The tree is unmodified.
+
+- **If `\result == true` and `node_alloc` returned a non‑NULL pointer:**
+  `key ∉ K_pre` and `K_post = K_pre ∪ {key}`.  
+  A fresh node `n` has been allocated with `n->key == key`, `n->child[0] == NULL`, `n->child[1] == NULL`, and `n->lock` in the FREE state.  
+  There exists a node `parent` (the node reached by the traversal) such that `parent->child[d]` was `NULL` before the call and now equals `n`, with `d = (key > parent->key) ? 1 : 0`. The tree remains a valid BST.
+
+- **If `\result == true` and `node_alloc` returned `NULL`:**  
+  `K_post = K_pre` (the tree is unchanged). The function return value is inconsistent with the tree state – this is an **allocation‑failure bug** and violates the specification.
+
+**4. Memory ordering and cross‑thread visibility.**  
+All writes performed during the insertion case (`\result == true` with successful allocation) are ordered by a *release* store on the parent’s lock:
+   - `n->key`, `n->child[0]`, `n->child[1]` are set (inside `node_alloc`).
+   - `parent->child[d] = n` is executed before `tspin_release(&parent->lock)`.  
+These writes **happen‑before** the `memory_order_release` store that unlocks `parent->lock`.  
+**Consequence:** Any thread that later executes `tspin_acquire(&parent->lock)` (which uses `memory_order_acquire`) will **synchronize‑with** that release, establishing a *happens‑before* edge. Thus, that thread will see:
+   - the updated `parent->child[d]` pointing to the new node,
+   - the fully initialized contents of that new node.
+  
+  Without such an acquire operation on the same lock, the new value is **not** guaranteed to be visible; a concurrent read of `parent->child[d]` (e.g., a relaxed load, or an uninstrumented read outside the lock protocol) may observe a stale value.
+
+In the `\result == false` and allocation‑failure cases, no data writes are performed; the lock releases ensure only that the thread’s lock acquisition history is properly ordered.
+
+**5. Concurrency correctness.**  
+The hand‑over‑hand locking protocol guarantees that the traversal sees a consistent snapshot of the tree and that the insertion is atomic with respect to other lock‑coupling operations. Provided all threads adhere to the same lock discipline, the tree never becomes physically corrupt and no thread can observe a partially constructed node.
+
+[POST_END]

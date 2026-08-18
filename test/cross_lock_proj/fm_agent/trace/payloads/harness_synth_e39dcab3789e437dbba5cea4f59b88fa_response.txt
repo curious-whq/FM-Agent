@@ -1,0 +1,66 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <limits.h>
+#include <assert.h>
+
+/* Type definitions required by bst_remove */
+typedef atomic_flag tspin_t;
+
+static inline void tspin_acquire(tspin_t *l) {
+    while (atomic_flag_test_and_set_explicit(l, memory_order_acquire)) ;
+}
+
+static inline void tspin_release(tspin_t *l) {
+    /* Bug: relaxed release, does not synchronise with later acquire */
+    atomic_flag_clear_explicit(l, memory_order_relaxed);
+}
+
+typedef struct bst_node {
+    int                     key;
+    struct bst_node        *child[2];
+    tspin_t                 lock;
+} bst_node_t;
+
+typedef struct bst {
+    bst_node_t head;
+} bst_t;
+
+/* Include the function under test */
+#include "src/treeset_bst_fine-c/bst_remove.c"
+
+/* Worker thread: try to remove the same key */
+static void *worker(void *arg) {
+    bst_t *t = (bst_t*)arg;
+    bst_remove(t, 5);
+    return NULL;
+}
+
+int main() {
+    /* Set up minimal tree: head sentinel (key=INT_MIN) and one node with key=5 */
+    bst_t tree;
+    bst_node_t *node = (bst_node_t*)malloc(sizeof(bst_node_t));
+    assert(node);
+
+    node->key = 5;
+    node->child[0] = NULL;
+    node->child[1] = NULL;
+    atomic_flag_clear(&node->lock);
+
+    tree.head.key = INT_MIN;
+    tree.head.child[0] = NULL;
+    tree.head.child[1] = node;
+    atomic_flag_clear(&tree.head.lock);
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, worker, &tree);
+    pthread_create(&t2, NULL, worker, &tree);
+
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    return 0;
+}
+[HARNESS_END]

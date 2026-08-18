@@ -1,0 +1,22 @@
+Programming language: C
+
+Pre-condition:
+- t is non-null and was previously initialized by bst_init.
+  - No thread is concurrently accessing any node reachable from t.
+
+Code block:
+```c
+Line 1: void bst_destroy(bst_t *t)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     node_free_all(t->head.child[1]);
+Line 5:     t->head.child[1] = NULL;
+Line 6: }
+```
+
+Additional context:
+node_free_all(bst_node_t *node) -> void
+Pre-condition: node is either NULL or points to a valid bst_node_t.
+  Post-condition: All bst_node_t nodes in the subtree rooted at node are freed.
+    If node is NULL, the call returns immediately with no effect.
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

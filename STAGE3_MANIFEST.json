@@ -1,0 +1,24 @@
+{
+  "stage": "Stage 3 - Concurrency Discovery v1",
+  "new_core_file": "src/concurrency/discovery.py",
+  "updated_files": [
+    "src/concurrency/build_adapter.py",
+    "src/concurrency/__init__.py"
+  ],
+  "tests": {
+    "local_result": "OK",
+    "count": 15,
+    "skipped": 2,
+    "skip_reason": "current execution environment lacks complete llvm-link/llvm-nm/GenMC integration tools"
+  },
+  "key_capabilities": [
+    "clang JSON AST from real compile_commands.json flags",
+    "direct project call graph",
+    "pthread_create/pthread_join thread discovery",
+    "spawn/join lexical MHP evidence",
+    "external-caller MHP over-approximation",
+    "global shared-state conflict filtering",
+    "field-name conservative alias matching",
+    "ranked concurrency candidates"
+  ]
+}

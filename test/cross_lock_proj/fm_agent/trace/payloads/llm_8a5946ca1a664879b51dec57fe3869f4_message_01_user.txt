@@ -1,0 +1,61 @@
+Programming language: C
+
+Pre-condition:
+- level is a non-NULL pointer to an hmcs_lock_t initialized via hmcslock_init
+  - qnode is a non-NULL pointer to an hmcs_qnode_t that is not in concurrent use by any other operation
+  - qnode->status is HMCS_WAIT at entry
+  - qnode->next is NULL at entry
+
+Code block:
+```c
+Line 1: static void _hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     hmcs_qnode_t *pred = _hmcs_enqueue(level, qnode);
+Line 4:     if (pred == NULL) {
+Line 5:         if (level->parent != NULL) {
+Line 6:             _hmcs_acquire_real(level->parent, &level->qnode);
+Line 7:         }
+Line 8:         atomic_store_explicit(&qnode->status, HMCS_COHORT_START,
+Line 9:                               memory_order_relaxed);
+Line 10:         return;
+Line 11:     }
+Line 12:     atomic_store_explicit(&pred->next, (uintptr_t)qnode, memory_order_release);
+Line 13:     uint64_t cur;
+Line 14:     do {
+Line 15:         cur = atomic_load_explicit(&qnode->status, memory_order_acquire);
+Line 16:     } while (cur == HMCS_WAIT);
+Line 17:     if (cur != HMCS_ACQUIRE_PARENT) {
+Line 18:         return;
+Line 19:     }
+Line 20:     if (level->parent != NULL) {
+Line 21:         _hmcs_acquire_real(level->parent, &level->qnode);
+Line 22:     }
+Line 23:     atomic_store_explicit(&qnode->status, HMCS_COHORT_START,
+Line 24:                           memory_order_relaxed);
+Line 25: }
+```
+
+Additional context:
+_hmcs_enqueue(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> hmcs_qnode_t *
+Pre-condition: lock and qnode are non-NULL; qnode is not currently enqueued in any MCS queue
+  Post-condition: atomically inserts qnode at the tail of lock's MCS queue via CAS on
+    lock->tail; returns the predecessor qnode, or NULL if qnode is the first entry in the queue
+
+_hmcs_acquire_real(hmcs_lock_t *level, hmcs_qnode_t *qnode) -> void
+Pre-condition: same pre-condition as this function, applied to the given level and qnode
+  Post-condition: same post-condition as this function, applied to the given level and qnode
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the store to pred->next must use memory_order_release to publish the new
+    qnode to the predecessor and establish a synchronizes-with edge with the predecessor's
+    acquire-read of its next field; the spin-load of qnode->status must use
+    memory_order_acquire to synchronize-with the releasing thread's store to status,
+    forming the happens-before chain that makes the previous holder's critical-section
+    writes visible to the acquirer
+  Atomicity: the transition of qnode->status from HMCS_WAIT to a value >=
+    HMCS_COHORT_START is observed atomically — no thread can observe a partial or
+    intermediate status value
+  Shared-state: level->tail (all competing threads read/write via CAS in _hmcs_enqueue),
+    qnode->status (releasing thread writes, acquiring thread spin-loads), pred->next
+    (this thread writes with release, predecessor reads with acquire)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

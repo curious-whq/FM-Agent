@@ -1,0 +1,18 @@
+[POST_START]
+After `tspin_init(l)` executes, the lock’s state variable `l->state` has been atomically set to the FREE value (0). The store was performed with `memory_order_relaxed`, so it does **not** establish any happens‑before relationship with operations in other threads; other threads are **not** guaranteed to see the new value until a later `release` store (e.g., in `tspin_release`) or an `acquire` load (in `tspin_acquire`) provides the necessary ordering. Because the pre‑condition guarantees exclusive access during initialization, no data race can occur, and the current thread’s view of `l->state` is immediately 0.
+
+Formally:
+
+**Pre‑condition (given)**  
+`l` is non‑null and points to an uninitialized `tspin_t`. No other thread is concurrently accessing `*l`.
+
+**Post‑condition**  
+```
+l->state == 0
+  ∧  atomic_store_explicit(l->state, 0, memory_order_relaxed) has taken effect in the current thread
+  ∧  ∀ t ≠ current_thread, unless a subsequent release store or acquire load establishes a happens‑before edge,
+       t may not observe l->state == 0
+  ∧  the store is atomic: no thread can observe a partially‑written state
+  ∧  the store is relaxed: it does not synchronize with any other memory location
+```
+[POST_END]

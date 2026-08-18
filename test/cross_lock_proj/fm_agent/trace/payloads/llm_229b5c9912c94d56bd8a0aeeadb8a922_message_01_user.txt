@@ -1,0 +1,18 @@
+Programming language: C
+
+Pre-condition:
+- n is either NULL or points to a valid bst_node_t that is the root of a subtree
+    within a BST. No thread is concurrently accessing any node in the subtree.
+
+Code block:
+```c
+Line 1: static void node_free_all(bst_node_t *n)
+Line 2: {
+Line 3:     if (!n) return;
+Line 4:     node_free_all(n->child[0]);
+Line 5:     node_free_all(n->child[1]);
+Line 6:     free(n);
+Line 7: }
+```
+
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

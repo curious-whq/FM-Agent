@@ -1,0 +1,24 @@
+[POST_START]
+After the execution of `bst_init(t)`, the binary search tree structure pointed to by `t` is fully initialized and ready for use. Specifically:
+
+- `t` remains a non‑null pointer.
+- The head node’s key is set to `INT_MIN`.
+- Both child pointers of the head node are set to `NULL`.
+- The spinlock `t->head.lock` is initialized to the FREE state (`lock.state == 0`) and is ready for `tspin_acquire` / `tspin_release` operations.
+- No other fields of `*t` are modified by this function.
+
+Formally, the post‑condition can be expressed as:
+
+```
+{ t ≠ NULL
+  ∧ t->head.key = INT_MIN
+  ∧ t->head.child[0] = NULL
+  ∧ t->head.child[1] = NULL
+  ∧ t->head.lock.state = 0
+  ∧ (∀ f ∈ fields(bst_t) \ {head.key, head.child[0], head.child[1], head.lock} :
+       value(*t, f) = old(value(*t, f)))
+}
+```
+
+(Where `old(value(*t, f))` denotes the value of field `f` in the structure before the call; the equality holds trivially because the fields were uninitialised and are now purposefully initialised — any subsequent defined access will see the specified values.)
+[POST_END]

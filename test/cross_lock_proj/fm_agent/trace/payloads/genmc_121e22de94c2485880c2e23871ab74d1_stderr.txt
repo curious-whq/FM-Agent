@@ -1,0 +1,4 @@
+/home/whq/Desktop/code_list/FM-Agent/test/cross_lock_proj/fm_agent/_fm_agent_hmcslock_release_genmc_harness.c:4:10: fatal error: 'src/hmcslock-c/hmcslock_release.h' file not found
+    4 | #include "src/hmcslock-c/hmcslock_release.h"
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1 error generated.

@@ -1,0 +1,62 @@
+PHASE 01 TYPES — Shared Data Store with Cross-Lock Mutexes
+===========================================================
+
+Module: datastore
+Source files: src/datastore.h, src/datastore.c
+Language: C (C11) with POSIX threads (pthread.h)
+
+GLOBAL STATE
+------------
+
+  pthread_mutex_t lock_a;   // Protects access to value_a
+  pthread_mutex_t lock_b;   // Protects access to value_b
+  int             value_a;  // Default 0, written only with both locks held
+  int             value_b;  // Default 0, written only with both locks held
+
+All four variables are file-scope globals with static initialization
+(implicit zero-initialization for ints; PTHREAD_MUTEX_INITIALIZER for mutexes).
+
+TYPES
+-----
+
+  pthread_mutex_t    — Opaque POSIX mutex type. Usage: lock/unlock only.
+  int                — Plain C int. Encodes an integer data value. No scaling,
+                       offsets, or packing. Valid range: [INT_MIN, INT_MAX].
+
+No custom structs or typedefs. No atomic types. No dynamic allocation.
+
+ENTRY POINT FUNCTION SIGNATURES
+-------------------------------
+
+  void store_ab(int a, int b);
+    Creates a critical section by locking lock_a then lock_b, writes
+    value_a = a and value_b = b, then unlocks both.
+
+  void store_ba(int b, int a);
+    Creates a critical section by locking lock_b then lock_a, writes
+    value_b = b and value_a = a, then unlocks both.
+
+INVARIANTS
+----------
+
+  1. No lock is left held on return: every successful pthread_mutex_lock()
+     call has a matching pthread_mutex_unlock() before function return.
+
+  2. Atomic pair update: both value_a and value_b are written while both
+     locks are held. There is no code path that writes only one.
+
+  3. Opposite lock ordering: store_ab acquires lock_a before lock_b;
+     store_ba acquires lock_b before lock_a. Concurrent calls create a
+     circular wait (deadlock potential).
+
+  4. Static initialization: all globals are statically initialized.
+     No dynamic mutex init/destroy is performed.
+
+  5. No read under lock: the store functions only write; they do not read
+     value_a or value_b. The values are purely output registers.
+
+ENCODING RULES
+--------------
+
+  value_a and value_b store raw int values with no transformation.
+  value_a = a (direct assignment), value_b = b (direct assignment).

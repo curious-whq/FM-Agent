@@ -1,0 +1,27 @@
+{
+  "project": "cross_lock_proj",
+  "languages": [
+    "c"
+  ],
+  "file_extensions": [
+    "c",
+    "h"
+  ],
+  "phases": [
+    {
+      "phase": 1,
+      "name": "Shared Data Store with Cross-Lock Mutexes",
+      "description": "Provides thread-safe access to two shared integer values via two mutex-ordered store functions that exhibit a cross-lock pattern (potential deadlock).",
+      "modules": [
+        {
+          "name": "datastore",
+          "source_files": [
+            "src/datastore.c",
+            "src/datastore.h"
+          ]
+        }
+      ],
+      "depends_on_phases": []
+    }
+  ]
+}

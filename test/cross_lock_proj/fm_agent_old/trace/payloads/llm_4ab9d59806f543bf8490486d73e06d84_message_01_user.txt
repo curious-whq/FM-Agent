@@ -1,0 +1,55 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void store_ab(int a, int b) {
+Line 2:     pthread_mutex_lock(&lock_a);
+Line 3:     pthread_mutex_lock(&lock_b);
+Line 4:     value_a = a;
+Line 5:     value_b = b;
+Line 6:     pthread_mutex_unlock(&lock_b);
+Line 7:     pthread_mutex_unlock(&lock_a);
+Line 8: }
+```
+
+Condition A (what the code actually does):
+Post-condition (natural language):
+After returning from store_ab(a, b), the calling thread no longer holds either lock_a or lock_b; both mutexes are in the unlocked state. The shared variables value_a and value_b have been updated to contain the passed arguments a and b, respectively, from the perspective of the calling thread. Thanks to the release semantics of pthread_mutex_unlock and the acquire semantics of pthread_mutex_lock, any thread that subsequently acquires lock_a (after this call’s unlock of lock_a) will see the value a when reading value_a (provided its read is sequenced after that acquire and no intervening write is protected by lock_a). Symmetrically, any thread that subsequently acquires lock_b will see value_b == b. Moreover, because both locks are held throughout the entire update, any thread that acquires both lock_a and lock_b before reading either variable will observe both updates atomically – it will never see a mixed state where one variable is new and the other is old. Thus, the pair of stores is indivisible and globally visible under proper synchronization.
+
+Post-condition (formal logic):
+Let H(store_a) and H(store_b) be the write events to value_a and value_b in the calling thread.
+Let R_a and R_b be the release events on lock_a and lock_b (the pthread_mutex_unlock calls).
+Let A_a and A_b be any acquire events on lock_a and lock_b by another thread T (T ≠ current thread).
+
+The post-condition (state predicate and inter-thread guarantees) is:
+  (lock_a.state = UNLOCKED) ∧ (lock_b.state = UNLOCKED) ∧ (value_a = a) ∧ (value_b = b)
+  ∧ ( H(store_a) happens‑before R_a ) ∧ ( H(store_b) happens‑before R_b )   // program order
+  ∧ ( ∀ T, ∀ A_a ∈ actions(T), ∀ A_b ∈ actions(T):
+        ( R_a happens‑before A_a )  ⇒  any read of value_a in T after A_a returns a )
+  ∧ ( ∀ T, ∀ A_b ∈ actions(T):
+        ( R_b happens‑before A_b )  ⇒  any read of value_b in T after A_b returns b )
+  ∧ ∀ T that acquires both lock_a and lock_b after the respective releases:
+        ( (R_a happens‑before A_a) ∧ (R_b happens‑before A_b) )
+        ⇒ T sees (value_a = a) ∧ (value_b = b) and never observes an intermediate state where one variable is updated and the other is not.
+
+Condition B (what the specification requires):
+- value_a == a and value_b == b.
+  - Both lock_a and lock_b are released (neither is held by the calling thread).
+  - From the perspective of any observer that acquires both lock_a and lock_b
+    before reading, the update of value_a and value_b is atomic — both fields
+    reflect this call's arguments, or neither does.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-guarded (the function internally acquires lock_a and lock_b
+    to serialize access to the shared values)
+  Memory-ordering: pthread_mutex_lock provides acquire semantics;
+    pthread_mutex_unlock provides release semantics; all writes to value_a and
+    value_b within the critical section are visible to any thread that subsequently
+    acquires both locks
+  Atomicity: both value_a and value_b are updated as an indivisible pair with
+    respect to any other thread that acquires both locks before accessing either
+    shared variable
+  Shared-state: value_a (written), value_b (written), lock_a (acquired and released),
+    lock_b (acquired and released)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

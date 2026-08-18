@@ -1,0 +1,44 @@
+[POST_START]
+After `_hmcs_acquire_real(level, qnode)` returns, the calling thread holds the lock at the level pointed to by `level`. If the thread was the first to enter this level (returned `pred == NULL` from `_hmcs_enqueue`) or the previous holder signaled `HMCS_ACQUIRE_PARENT` through `qnode->status`, then the lock at `level->parent` (and transitively all ancestor locks) has also been recursively acquired via the same function. The thread’s `qnode` is now the **cohort leader** at this level: `qnode->status` is no longer `HMCS_WAIT` and its precise value depends on the execution path.
+
+- **Path where this thread was the only waiter** (`pred == NULL`) or it was told to acquire the parent (`cur == HMCS_ACQUIRE_PARENT`):  
+  `qnode->status` is set to `HMCS_COHORT_START` by this thread using `memory_order_relaxed`.  
+  *The relaxed store does **not** establish a happens‑before relation with any other thread; a later consumer that reads `qnode->status` with acquire will **not** synchronize with this store, and thus no prior writes of this thread (including recursive parent acquisition stores) are guaranteed to become visible through this status write alone.*
+
+- **Path where a predecessor existed and did not request parent acquisition** (`pred != NULL` and `cur != HMCS_ACQUIRE_PARENT`):  
+  `qnode->status` already holds a value ≥ `HMCS_COHORT_START` (but not `HMCS_ACQUIRE_PARENT`), written by the predecessor with **release semantics**. The acquire load at line 15 synchronizes with that release store, making all of the predecessor’s prior writes (including its critical section) visible to this thread.
+
+If a predecessor existed (`pred != NULL`), the thread published itself as the successor by atomically storing `qnode` into `pred->next` with `memory_order_release`. This release store forms a release sequence: any subsequent acquire load on `pred->next` by the predecessor will synchronize with this store, guaranteeing that all writes of the current thread (including those performed during recursive parent acquisition) become visible to the predecessor.  
+`qnode->next` remains `NULL` at the point of return — no later thread has yet linked itself as the successor of this `qnode`.
+
+**Formal logic**  
+Let `STATUS(q)` denote `q->status`, `NEXT(q)` denote `q->next`, `PARENT(l)` denote `l->parent`, and `HQNODE(l)` denote `&l->qnode`.
+
+- **Ownership**:  
+  `Locked(level)` ∧  
+  ( (pred == NULL ∨ STATUS(qnode) was HMCS_ACQUIRE_PARENT) →  
+    (PARENT(level) != NULL →  
+      (Locked(PARENT(level)) ∧ recursively same post‑condition for `HQNODE(PARENT(level))` ) )  
+
+- **Status final value**:  
+  If store by this thread:  
+    `STATUS(qnode) = HMCS_COHORT_START`  
+    ∧ store_order = relaxed  
+    ∧ ¬∃happens‑before(t1, t2) via this store.  
+  Else (status left by predecessor):  
+    `STATUS(qnode) = V` where `V ≥ HMCS_COHORT_START ∧ V ≠ HMCS_ACQUIRE_PARENT`  
+    ∧ the release‑store by the predecessor that wrote `V` synchronizes‑with the acquire‑load at line 15  
+    ∧ happens‑before(predecessor’s critical‑section writes, this thread).  
+
+- **Successor link** (when `pred != NULL`):  
+  `NEXT(pred) = qnode`  
+  ∧ store_order = release  
+  ∧ (any subsequent acquire‑load on `NEXT(pred)` that reads `qnode` synchronizes‑with this store)  
+  → happens‑before(this thread’s prior writes, predecessor).  
+
+- **Absence of own successor**:  
+  `NEXT(qnode) = NULL`  
+
+- **Relaxed store caveat**:  
+  If this thread stored `STATUS(qnode)` with relaxed, then for any remote thread `T` that later loads that field with acquire, `T` does **not** obtain a happens‑before edge to this thread’s earlier stores. In particular, a consumer observing the updated status is **not** guaranteed to see any data written before this store — such guarantees would require a release/acquire pair that is absent here.
+[POST_END]

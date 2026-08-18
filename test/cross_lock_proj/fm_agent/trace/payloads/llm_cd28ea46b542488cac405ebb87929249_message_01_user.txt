@@ -1,0 +1,50 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void bst_init(bst_t *t)
+Line 2: {
+Line 3:     assert(t);
+Line 4:     t->head.key      = INT_MIN;
+Line 5:     t->head.child[0] = NULL;
+Line 6:     t->head.child[1] = NULL;
+Line 7:     tspin_init(&t->head.lock);
+Line 8: }
+```
+
+Condition A (what the code actually does):
+After the execution of `bst_init(t)`, the binary search tree structure pointed to by `t` is fully initialized and ready for use. Specifically:
+
+- `t` remains a non‑null pointer.
+- The head node’s key is set to `INT_MIN`.
+- Both child pointers of the head node are set to `NULL`.
+- The spinlock `t->head.lock` is initialized to the FREE state (`lock.state == 0`) and is ready for `tspin_acquire` / `tspin_release` operations.
+- No other fields of `*t` are modified by this function.
+
+Formally, the post‑condition can be expressed as:
+
+```
+{ t ≠ NULL
+  ∧ t->head.key = INT_MIN
+  ∧ t->head.child[0] = NULL
+  ∧ t->head.child[1] = NULL
+  ∧ t->head.lock.state = 0
+  ∧ (∀ f ∈ fields(bst_t) \ {head.key, head.child[0], head.child[1], head.lock} :
+       value(*t, f) = old(value(*t, f)))
+}
+```
+
+(Where `old(value(*t, f))` denotes the value of field `f` in the structure before the call; the equality holds trivially because the fields were uninitialised and are now purposefully initialised — any subsequent defined access will see the specified values.)
+
+Condition B (what the specification requires):
+- t->head.key == INT_MIN (the sentinel key).
+  - t->head.child[0] == NULL and t->head.child[1] == NULL (empty tree).
+  - t->head.lock is initialized to the FREE state (lock.state == 0).
+  - The tree contains no user-inserted nodes.
+
+Additional context:
+tspin_init(tspin_t *lock) -> void
+Pre-condition: lock points to an uninitialized tspin_t.
+  Post-condition: lock->state == 0 (FREE). The lock is ready for
+    tspin_acquire / tspin_release operations.
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

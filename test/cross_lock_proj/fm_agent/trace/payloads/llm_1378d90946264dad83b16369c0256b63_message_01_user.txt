@@ -1,0 +1,35 @@
+Programming language: C
+
+Pre-condition:
+- level is a non-NULL pointer to an hmcs_lock_t initialized via hmcslock_init
+  - qnode is a non-NULL pointer to an hmcs_qnode_t that is not currently enqueued
+    in any MCS queue and is not in concurrent use by any other operation
+
+Code block:
+```c
+Line 1: static hmcs_qnode_t *_hmcs_enqueue(hmcs_lock_t *level, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     atomic_store_explicit(&qnode->status, HMCS_WAIT, memory_order_relaxed);
+Line 4:     atomic_store_explicit(&qnode->next,   0,         memory_order_relaxed);
+Line 5:     uintptr_t prev = atomic_exchange_explicit(
+Line 6:         &level->tail, (uintptr_t)qnode, memory_order_seq_cst);
+Line 7:     return (hmcs_qnode_t *)prev;
+Line 8: }
+```
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the atomic exchange on level->tail uses memory_order_seq_cst,
+    which guarantees a single total order across all threads performing seq_cst
+    operations; every concurrent enqueuer and dequeuer on the same hmcs_lock_t
+    observes a well-defined queue order that is consistent with program order
+    in every participating thread
+  Atomicity: qnode is installed as the queue tail in one indivisible atomic step;
+    any thread reading level->tail sees either the old tail (before this call)
+    or the new tail (qnode), never a partial or inconsistent pointer value
+  Shared-state: level->tail (all competing enqueuers and dequeuers read/write
+    via atomic exchange and CAS), qnode->status (this thread writes HMCS_WAIT;
+    other threads read), qnode->next (this thread writes NULL; the thread that
+    finds qnode as its predecessor later writes its own qnode pointer here)
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

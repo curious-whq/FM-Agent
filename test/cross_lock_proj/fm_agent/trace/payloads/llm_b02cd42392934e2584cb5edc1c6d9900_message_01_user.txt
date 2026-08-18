@@ -1,0 +1,74 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void store_ba(int b, int a) {
+Line 2:     pthread_mutex_lock(&lock_b);
+Line 3:     pthread_mutex_lock(&lock_a);
+Line 4:     value_b = b;
+Line 5:     value_a = a;
+Line 6:     pthread_mutex_unlock(&lock_a);
+Line 7:     pthread_mutex_unlock(&lock_b);
+Line 8: }
+```
+
+Condition A (what the code actually does):
+## Post-condition (after `store_ba` returns normally)
+
+### Natural language
+The function always returns via the normal flow path (no early exits or error returns).  
+After execution:
+
+- Mutex `lock_a` and mutex `lock_b` are both released (i.e., they are in the unlocked state and are **not** held by the calling thread).
+- The shared variables `value_b` and `value_a` have been updated to the values of the corresponding arguments `b` and `a`.
+- The writes to `value_b` and `value_a` are **atomic with respect to any thread that holds at least one of the two locks** (following the locking protocol). Because the mutex unlocks provide release semantics and the stores to both globals occur before either unlock, a consumer thread that subsequently acquires `lock_a` (or `lock_b`) is **guaranteed** to observe both `value_b == b` and `value_a == a`. This visibility is established via the synchronizes-with relationship: the release on `unlock_a` (or `unlock_b`) synchronizes-with an acquire on `lock_a` (or `lock_b`) in another thread, and the stores are sequenced before the release. Thus the two-variable update appears indivisible to any observer that acquires either mutex after this function returns.
+
+### Formal logic
+
+Let the global state before the call be \(\sigma\) and after the call be \(\sigma'\).  
+Let \(\text{held}(\text{lock}_a)\) denote that the calling thread owns \(\text{lock}_a\), similarly for \(\text{lock}_b\).  
+The post-condition is:
+
+\[
+\begin{aligned}
+&\sigma'(\text{value\_b}) = b \;\land\; \sigma'(\text{value\_a}) = a \;\land \\
+&\neg\,\text{held}(\text{lock\_a}) \;\land\; \neg\,\text{held}(\text{lock\_b}) \;\land \\
+&\forall t \in \text{Threads},\; \text{if } t \text{ successfully calls } \texttt{pthread\_mutex\_lock}(\texttt{\&lock\_a}) \text{ after the return, then} \\
+&\qquad t \text{'s subsequent reads of } \texttt{value\_b} \text{ and } \texttt{value\_a} \text{ return } b \text{ and } a \text{ respectively,} \\
+&\qquad \text{assuming no further writes to those variables by any thread before } t \text{'s reads.} \\
+&\land \\
+&\forall t \in \text{Threads},\; \text{if } t \text{ successfully calls } \texttt{pthread\_mutex\_lock}(\texttt{\&lock\_b}) \text{ after the return, then} \\
+&\qquad t \text{'s subsequent reads of } \texttt{value\_b} \text{ and } \texttt{value\_a} \text{ return } b \text{ and } a \text{ respectively, under the same assumption.}
+\end{aligned}
+\]
+
+In terms of the C11 memory model:  
+The store to `value_b` is sequenced-before the store to `value_a`, which is sequenced-before the unlock of `lock_a`. The unlock of `lock_a` is a release operation, and any subsequent acquire on `lock_a` synchronizes-with that release, establishing that the stores to both globals happen before the acquires in the other thread. An analogous chain holds for `lock_b`. Therefore, the release/acquire ordering **guarantees** that a consumer thread observing the updated mutex state will see both `value_b` and `value_a` updated.
+
+Condition B (what the specification requires):
+- lock_a and lock_b are both unlocked; no lock is left held on any return path.
+  - value_b equals the input parameter b and value_a equals the input parameter a.
+  - The assignments to value_b and value_a are serialized with respect to any
+    concurrent store operation on the same globals: no thread can observe one
+    global updated without the other while reading with both locks held.
+  - If store_ab and store_ba are called concurrently from different threads,
+    both calls return (no indefinite blocking); the final values of value_a
+    and value_b reflect the last writer to complete.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-guarded — mutual exclusion is provided internally via
+    pthread_mutex_lock on lock_b and lock_a before the shared writes.
+  Memory-ordering: pthread_mutex_lock provides acquire semantics and
+    pthread_mutex_unlock provides release semantics. The unlock in thread T1
+    synchronizes-with a subsequent lock on the same mutex in thread T2,
+    guaranteeing that T2 sees T1's writes to value_b and value_a.
+  Atomicity: value_b and value_a are updated as an atomic pair — under
+    two-phase locking, both globals are written before either lock is released,
+    so a concurrent observer holding at least one of the same locks sees either
+    neither write or both writes.
+  Shared-state: lock_a (mutex, acquired and released by store_ab and store_ba),
+    lock_b (mutex, acquired and released by store_ab and store_ba),
+    value_a (written by store_ab and store_ba, not read),
+    value_b (written by store_ab and store_ba, not read).
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

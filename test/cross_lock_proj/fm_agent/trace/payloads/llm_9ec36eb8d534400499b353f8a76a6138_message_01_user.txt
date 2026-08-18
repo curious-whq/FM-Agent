@@ -1,0 +1,63 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline bool sp_cmpxchg(stamped_ptr_t *a,
+Line 2:                                void *exp_ptr, uint8_t exp_stamp,
+Line 3:                                void *new_ptr, uint8_t new_stamp)
+Line 4: {
+Line 5:     uintptr_t exp = sp_encode(exp_ptr, exp_stamp);
+Line 6:     uintptr_t val = sp_encode(new_ptr, new_stamp);
+Line 7:     return atomic_compare_exchange_strong_explicit(
+Line 8:         a, &exp, val, memory_order_seq_cst, memory_order_seq_cst);
+Line 9: }
+```
+
+Condition A (what the code actually does):
+**Natural language post-condition:**
+
+After `sp_cmpxchg` returns:
+
+- If the return value is `true`, then at the point of the atomic compare-and-exchange the value of `*a` was exactly `sp_encode(exp_ptr, exp_stamp)`.  The CAS atomically wrote `sp_encode(new_ptr, new_stamp)` into `*a`.  This store is performed with `memory_order_seq_cst` ordering: it participates in the single total order over all `seq_cst` operations on `*a`, synchronizes with all subsequent `seq_cst` loads of `*a`, and thus becomes visible to those loads.
+
+- If the return value is `false`, then `*a` was not equal to `sp_encode(exp_ptr, exp_stamp)`; the CAS did not modify `*a`.  The load performed by the failed CAS is a `memory_order_seq_cst` load — it observes a value stored by some earlier `seq_cst` store (in the total order) and leaves `*a` unchanged.  The caller’s supplied `exp_ptr` and `exp_stamp` remain unmodified; the actual value of `*a` is not returned.
+
+In both cases the operation is indivisible: no other thread can write to `*a` between the compare and the exchange.
+
+**Formal logic post-condition:**
+
+Define  
+`exp_val ≡ sp_encode(exp_ptr, exp_stamp)`  
+`new_val ≡ sp_encode(new_ptr, new_stamp)`  
+Let `ret` be the function’s return value.
+
+```
+( ret = true )  ⇒
+    ( old(*a) = exp_val  ∧  *a = new_val  ∧
+      the store to *a is a memory_order_seq_cst release,
+      synchronizing with any subsequent memory_order_seq_cst load of *a
+      that reads new_val or a later value )
+
+( ret = false ) ⇒
+    ( old(*a) ≠ exp_val  ∧  *a = old(*a)  ∧
+      the load of *a during the failed CAS is memory_order_seq_cst,
+      reading the value written by the last seq_cst store to *a that
+      precedes it in the seq_cst total order )
+```
+Here `old(*a)` denotes the value of `*a` immediately before the atomic CAS at line 7.  
+All statements about the memory order follow the C11 memory model: `memory_order_seq_cst` provides a single total order over all such operations on `*a`, and a successful CAS forms a release-acquire chain with subsequent seq_cst loads.
+
+Condition B (what the specification requires):
+- Atomically reads the current value of *a. If that value equals sp_encode(exp_ptr, exp_stamp), then writes sp_encode(new_ptr, new_stamp) to *a and returns true. Otherwise, writes the pointer portion of the current *a value into *exp_ptr, the stamp portion into *exp_stamp, and returns false.
+  - The read-modify-write is a single indivisible operation: no intervening store to *a can be observed between the compare and the store.
+  - Both success and failure paths execute with memory_order_seq_cst ordering.
+  - On failure, the updated *exp_ptr and *exp_stamp reflect a consistent snapshot of *a taken atomically during the CAS attempt.
+  - The return value unambiguously indicates whether the exchange occurred.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the CAS uses seq_cst for both success and failure, providing total ordering consistent with all other seq_cst operations on the same atomic object. A successful CAS synchronizes-with all subsequent seq_cst loads of *a. A failed CAS's load is seq_cst and participates in the total order even without performing a store.
+  Atomicity: the compare-and-exchange is indivisible — concurrent CAS or store operations on *a either happen-before or happen-after this CAS; no intermediate overwrite can occur between the compare and the exchange.
+  Shared-state: *a (all threads CAS-write; all threads may read)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

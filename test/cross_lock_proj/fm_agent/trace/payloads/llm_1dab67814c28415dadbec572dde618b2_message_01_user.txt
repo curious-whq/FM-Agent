@@ -1,0 +1,72 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void hmcslock_acquire(hmcs_lock_t *lock, hmcs_qnode_t *qnode)
+Line 2: {
+Line 3:     assert(lock && qnode);
+Line 4:     _hmcs_acquire_real(lock, qnode);
+Line 5: }
+```
+
+Condition A (what the code actually does):
+Natural language:
+Upon return from `hmcslock_acquire`, the calling thread has successfully acquired the lock.  
+The `qnode` was enqueued in the MCS-style cohort queue, and its status field now indicates successful acquisition:  
+either `qnode->status` is set to a value ≥ `HMCS_COHORT_START` (lock granted within the local cohort)  
+or `qnode->status == HMCS_ACQUIRE_PARENT` (the parent lock was recursively acquired after cohort exhaustion).  
+The acquisition path is fault‑free and always returns (no early return or exception is possible).  
+
+The lock hand‑off from the previous holder to this thread uses proper release‑acquire semantics:  
+- The previous holder stored to `qnode->status` with `memory_order_release` to grant the lock.  
+- The acquiring thread’s spin‑load of `qnode->status` uses `memory_order_acquire` and observed that store.  
+Therefore a *synchronises‑with* edge is established, meaning **all memory writes performed by the previous holder (and any writes that happened‑before them) are guaranteed to be visible to the current thread** after `hmcslock_acquire` returns. This includes any updates to the data protected by the lock.  
+
+No other thread can now hold the same lock, i.e. the calling thread has exclusive ownership of the critical section.  
+The `qnode` is no longer in the `HMCS_WAIT` state and must be reinitialised before being reused in another acquire.
+
+Formal logic (post‑condition of `hmcslock_acquire`):
+```
+Pre : lock ≠ NULL , qnode ≠ NULL , qnode ∉ any concurrent operation , qnode->status = HMCS_WAIT
+
+Post:
+  (qnode->status ≥ HMCS_COHORT_START)  ∨  (qnode->status = HMCS_ACQUIRE_PARENT)
+∧ qnode is chained in the lock->tail queue
+∧ ∃ store S on qnode->status (by previous holder) with memory_order_release
+   ∃ load  L on qnode->status (by current thread, during spin‑wait) with memory_order_acquire
+   such that L reads‑from S  →  synchronises‑with edge established.
+∧ all writes that happen‑before S in the previous holder’s modification order are visible
+   to the current thread (visibility of the protected resource is guaranteed).
+∧ ∀ thread t ≠ current, ¬(t holds this lock in a conflicting mode)
+```
+
+Condition B (what the specification requires):
+- Upon return, the calling thread holds exclusive ownership of lock
+  - qnode->status >= HMCS_COHORT_START, indicating the lock has been granted to this thread
+  - At most one thread per hmcs_lock_t holds the lock at any time (mutual exclusion)
+  - If the lock has a non-NULL parent pointer and the cohort is exhausted (qnode->status == HMCS_ACQUIRE_PARENT), the parent lock is also acquired and this thread participates in the parent's MCS queue
+  - All stores performed by the previous lock holder in its critical section are visible to this thread (happens-before the return of this call)
+
+Additional context:
+_hmcs_acquire_real(hmcs_lock_t *lock, hmcs_qnode_t *qnode) -> void
+Pre-condition: lock and qnode are valid, non-NULL; qnode is not in concurrent use;
+    qnode->status is HMCS_WAIT
+  Post-condition: upon return, qnode has been enqueued in the MCS queue and either the
+    lock is granted to qnode locally (qnode->status >= HMCS_COHORT_START) or the
+    thread has recursively acquired the parent lock after cohort exhaustion
+    (qnode->status == HMCS_ACQUIRE_PARENT)
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: the store to qnode->status by the releasing thread that grants the lock
+    must use memory_order_release; the spin-load of qnode->status by the acquiring thread
+    must use memory_order_acquire, together establishing the synchronizes-with edge that
+    makes the previous holder's critical-section writes visible. If either side uses
+    memory_order_relaxed, the happens-before chain is broken and the acquirer may observe
+    stale data from the protected resource.
+  Atomicity: the lock grant (qnode->status transitioning from HMCS_WAIT to a value >=
+    HMCS_COHORT_START) is an atomic observation — no thread can observe a partial
+    or intermediate status value
+  Shared-state: lock->tail (all competing threads read/write via CAS), qnode->status
+    (releasing thread writes, acquiring thread spin-loads), qnode->next (enqueued
+    successor writes, predecessor reads)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

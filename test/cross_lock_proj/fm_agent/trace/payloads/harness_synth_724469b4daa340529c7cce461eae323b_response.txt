@@ -1,0 +1,60 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+
+// Include project headers that define hmcs_lock_t, hmcs_qnode_t, HMCS_WAIT
+#include "src/hmcslock-c/hmcslock.h"
+
+// Include the function under test (static definition)
+#include "src/hmcslock-c/_hmcs_enqueue.c"
+
+// Shared state
+static hmcs_lock_t level;
+static hmcs_qnode_t qnode1;
+static hmcs_qnode_t qnode2;
+
+static void *pred1;
+static void *pred2;
+
+void *thread1(void *arg) {
+    (void)arg;
+    pred1 = _hmcs_enqueue(&level, &qnode1);
+    return NULL;
+}
+
+void *thread2(void *arg) {
+    (void)arg;
+    pred2 = _hmcs_enqueue(&level, &qnode2);
+    return NULL;
+}
+
+int main() {
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, thread1, NULL);
+    pthread_create(&t2, NULL, thread2, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    // Each node's status must be HMCS_WAIT and next must be NULL
+    assert(atomic_load_explicit(&qnode1.status, memory_order_seq_cst) == HMCS_WAIT);
+    assert(atomic_load_explicit(&qnode2.status, memory_order_seq_cst) == HMCS_WAIT);
+    assert(atomic_load_explicit(&qnode1.next,   memory_order_seq_cst) == 0);
+    assert(atomic_load_explicit(&qnode2.next,   memory_order_seq_cst) == 0);
+
+    // Exactly one predecessor is NULL, the other is the other node.
+    // The final tail must point to the node that was enqueued second.
+    uintptr_t pred1_val = (uintptr_t)pred1;
+    uintptr_t pred2_val = (uintptr_t)pred2;
+    uintptr_t qnode1_addr = (uintptr_t)&qnode1;
+    uintptr_t qnode2_addr = (uintptr_t)&qnode2;
+    uintptr_t tail_val = (uintptr_t)atomic_load_explicit(&level.tail, memory_order_seq_cst);
+
+    assert((pred1_val == 0 && pred2_val == qnode1_addr && tail_val == qnode2_addr) ||
+           (pred2_val == 0 && pred1_val == qnode2_addr && tail_val == qnode1_addr));
+
+    return 0;
+}
+[HARNESS_END]

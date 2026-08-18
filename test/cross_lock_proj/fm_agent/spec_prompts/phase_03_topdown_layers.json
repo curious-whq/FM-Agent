@@ -1,0 +1,103 @@
+{
+  "phase": 3,
+  "phase_name": "Hierarchical MCS Lock",
+  "total_functions": 7,
+  "total_layers": 3,
+  "layers": [
+    {
+      "layer": 0,
+      "functions": [
+        {
+          "name": "src::hmcslock-c::hmcslock_acquire",
+          "file": "extracted_functions/src/hmcslock-c/hmcslock_acquire.c",
+          "unit": "hmcslock",
+          "phase3_callers": [],
+          "phase3_callees": [
+            "src::hmcslock-c::_hmcs_acquire_real"
+          ],
+          "all_callees": [
+            "src::hmcslock-c::_hmcs_acquire_real"
+          ]
+        },
+        {
+          "name": "src::hmcslock-c::hmcslock_init",
+          "file": "extracted_functions/src/hmcslock-c/hmcslock_init.c",
+          "unit": "hmcslock",
+          "phase3_callers": [],
+          "phase3_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::hmcslock-c::hmcslock_release",
+          "file": "extracted_functions/src/hmcslock-c/hmcslock_release.c",
+          "unit": "hmcslock",
+          "phase3_callers": [],
+          "phase3_callees": [
+            "src::hmcslock-c::_hmcs_release_real"
+          ],
+          "all_callees": [
+            "src::hmcslock-c::_hmcs_release_real"
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 1,
+      "functions": [
+        {
+          "name": "src::hmcslock-c::_hmcs_acquire_real",
+          "file": "extracted_functions/src/hmcslock-c/_hmcs_acquire_real.c",
+          "unit": "hmcslock",
+          "phase3_callers": [
+            "src::hmcslock-c::hmcslock_acquire"
+          ],
+          "phase3_callees": [
+            "src::hmcslock-c::_hmcs_enqueue"
+          ],
+          "all_callees": [
+            "src::hmcslock-c::_hmcs_enqueue"
+          ]
+        },
+        {
+          "name": "src::hmcslock-c::_hmcs_release_real",
+          "file": "extracted_functions/src/hmcslock-c/_hmcs_release_real.c",
+          "unit": "hmcslock",
+          "phase3_callers": [
+            "src::hmcslock-c::hmcslock_release"
+          ],
+          "phase3_callees": [
+            "src::hmcslock-c::_hmcs_signal_local"
+          ],
+          "all_callees": [
+            "src::hmcslock-c::_hmcs_signal_local"
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "functions": [
+        {
+          "name": "src::hmcslock-c::_hmcs_enqueue",
+          "file": "extracted_functions/src/hmcslock-c/_hmcs_enqueue.c",
+          "unit": "hmcslock",
+          "phase3_callers": [
+            "src::hmcslock-c::_hmcs_acquire_real"
+          ],
+          "phase3_callees": [],
+          "all_callees": []
+        },
+        {
+          "name": "src::hmcslock-c::_hmcs_signal_local",
+          "file": "extracted_functions/src/hmcslock-c/_hmcs_signal_local.c",
+          "unit": "hmcslock",
+          "phase3_callers": [
+            "src::hmcslock-c::_hmcs_release_real"
+          ],
+          "phase3_callees": [],
+          "all_callees": []
+        }
+      ]
+    }
+  ]
+}

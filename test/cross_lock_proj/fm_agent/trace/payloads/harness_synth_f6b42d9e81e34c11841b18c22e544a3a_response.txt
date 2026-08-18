@@ -1,0 +1,73 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdlib.h>
+#include "src/unbounded_queue.h"
+
+/* Fallback if the header does not define sp_encode / stamped_ptr_t */
+#ifndef sp_encode
+#define sp_encode(ptr, stamp) ((uintptr_t)(ptr) | (stamp))
+#endif
+
+#ifndef stamped_ptr_t
+typedef uintptr_t _Atomic stamped_ptr_t;
+#endif
+
+struct node {
+    int dummy;
+};
+
+/* Global shared state */
+static stamped_ptr_t shared_var;
+static atomic_int success_count;
+
+/* Thread argument */
+struct thread_arg {
+    struct node *n;
+    uint8_t     stamp;
+};
+
+static void *worker(void *arg) {
+    struct thread_arg *a = (struct thread_arg *)arg;
+    bool ret = sp_cmpxchg(&shared_var, NULL, 0, a->n, a->stamp);
+    if (ret) {
+        atomic_fetch_add_explicit(&success_count, 1, memory_order_relaxed);
+    }
+    return NULL;
+}
+
+int main(void) {
+    atomic_init(&shared_var, sp_encode(NULL, 0));
+    atomic_init(&success_count, 0);
+
+    /* Allocate two 16-byte aligned nodes */
+    struct node *node1 = aligned_alloc(16, sizeof(struct node));
+    struct node *node2 = aligned_alloc(16, sizeof(struct node));
+    assert(node1 && node2);
+    assert(((uintptr_t)node1 & 0xF) == 0);
+    assert(((uintptr_t)node2 & 0xF) == 0);
+
+    struct thread_arg arg1 = { node1, 1 };
+    struct thread_arg arg2 = { node2, 2 };
+
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, worker, &arg1);
+    pthread_create(&t2, NULL, worker, &arg2);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+
+    /* Atomicity: exactly one CAS must have succeeded from (NULL,0) */
+    assert(atomic_load(&success_count) == 1);
+
+    /* Final state must be exactly one of the two attempted values */
+    uintptr_t val = atomic_load(&shared_var);
+    assert(val == sp_encode(node1, 1) || val == sp_encode(node2, 2));
+
+    free(node1);
+    free(node2);
+    return 0;
+}
+[HARNESS_END]

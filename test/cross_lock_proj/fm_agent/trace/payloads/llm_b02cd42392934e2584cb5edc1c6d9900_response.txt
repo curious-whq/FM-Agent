@@ -1,0 +1,21 @@
+[CHECK_START]
+Yes, there exists a concrete valid input where the code’s behavior violates the specification. The violation is a deadlock caused by the lock ordering in `store_ba` when it runs concurrently with the counterpart `store_ab` (which is assumed to lock `lock_a` first and `lock_b` second).  
+
+**Counterexample:**  
+- Thread T1 calls `store_ab(x, y)` (locks `lock_a` then `lock_b`).  
+- Thread T2 simultaneously calls `store_ba(b, a)`.  
+- T1 acquires `lock_a`; T2 acquires `lock_b` (the order in lines 2–3).  
+- Now T1 waits for `lock_b` (held by T2) and T2 waits for `lock_a` (held by T1).  
+- Both threads block indefinitely, never returning.  
+
+This directly violates the specification requirement: *“If store_ab and store_ba are called concurrently from different threads, both calls return (no indefinite blocking)”*. The post-condition A claims the function always returns normally, but in this scenario it does not.
+[CHECK_END]
+
+[STMT_START]
+Line 2:     pthread_mutex_lock(&lock_b);
+Line 3:     pthread_mutex_lock(&lock_a);
+[STMT_END]
+
+[REASON_START]
+The lock order across the two functions is inverted: `store_ba` acquires `lock_b` and then `lock_a`, while `store_ab` acquires `lock_a` and then `lock_b`. This creates a classic circular-wait deadlock when both functions execute concurrently. The specification mandates that concurrent invocations of `store_ab` and `store_ba` are free from indefinite blocking. By using an opposite lock hierarchy from the other function, `store_ba` fails to guarantee deadlock freedom, thereby violating the specification.
+[REASON_END]

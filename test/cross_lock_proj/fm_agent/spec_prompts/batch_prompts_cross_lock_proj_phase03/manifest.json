@@ -1,0 +1,19 @@
+{
+  "phase": 3,
+  "layers": "2",
+  "total_functions": 2,
+  "total_batches": 1,
+  "batches": [
+    {
+      "index": 0,
+      "file": "batch_000_layer2_extracted_b0.txt",
+      "layer": 2,
+      "is_cycle": false,
+      "num_functions": 2,
+      "functions": [
+        "fm_agent/extracted_functions/src/hmcslock-c/_hmcs_enqueue.c",
+        "fm_agent/extracted_functions/src/hmcslock-c/_hmcs_signal_local.c"
+      ]
+    }
+  ]
+}

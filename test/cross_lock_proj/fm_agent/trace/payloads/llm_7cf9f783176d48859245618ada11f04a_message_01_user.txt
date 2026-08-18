@@ -1,0 +1,54 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: static inline void *sp_get_rlx(stamped_ptr_t *a, uint8_t *out_stamp)
+Line 2: {
+Line 3:     uintptr_t v = atomic_load_explicit(a, memory_order_relaxed);
+Line 4:     if (out_stamp) *out_stamp = sp_stamp(v);
+Line 5:     return sp_addr(v);
+Line 6: }
+```
+
+Condition A (what the code actually does):
+**Natural language post-condition**  
+After `sp_get_rlx` returns, the function has atomically loaded a complete `uintptr_t` value `v` from the shared atomic object `*a` using `memory_order_relaxed`.  
+- The returned `void *` pointer is the address component extracted from `v` (i.e., `sp_addr(v)`).  
+- If `out_stamp` was not `NULL`, the `uint8_t` object pointed to by `out_stamp` is set to the stamp component extracted from `v` (i.e., `sp_stamp(v)`). If `out_stamp` was `NULL`, `*out_stamp` is unchanged.  
+- The load of `*a` is indivisible, observing a whole stamped pointer — no partial or torn value.  
+- Because the load uses relaxed ordering:  
+  * It does **not** establish any happens‑before relationship with operations in other threads.  
+  * There is **no guarantee** that the loaded value is the most recent store visible from another thread; it could be any value that has ever been stored (or the initial value) in the modification order of `*a`.  
+- The write to `*out_stamp` is a local, non‑atomic store to a caller‑owned location; it is immediately visible to the calling thread and is irrelevant to other threads.
+
+**Formal logic**  
+Let `old(*out_stamp)` denote the value of the object pointed to by `out_stamp` before the function executes.  
+Let `ModOrder(a)` be the set of all values that have been stored (or were initial) in the modification order of `*a`.
+
+Post-condition:
+```
+∃ v : 
+   v ∈ ModOrder(a)                                            (1)
+   ∧ return_value = sp_addr(v)                                (2)
+   ∧ ( out_stamp ≠ NULL  →  *out_stamp = sp_stamp(v) )       (3)
+   ∧ ( out_stamp == NULL →  *out_stamp = old(*out_stamp) )    (4)
+   ∧ The load of *a with memory_order_relaxed is atomic and
+     does not participate in any inter‑thread happens‑before
+     arrow; hence v is not guaranteed to be the most recent
+     store by another thread.
+```
+
+Condition B (what the specification requires):
+- Returns a void pointer corresponding to the upper bits (address portion) of the _Atomic uintptr_t at *a, loaded atomically with memory_order_relaxed
+  - If out_stamp is non-NULL, writes the lower UQUEUE_STAMP_BITS bits of the loaded value into *out_stamp
+  - The returned pointer is 16-byte aligned if the stamped_ptr_t at *a was encoded from a properly aligned pointer
+  - The load is atomic with respect to other atomic operations on *a: the caller either sees a fully written stamped pointer value or a prior one, never a torn read
+  - The load provides no inter-thread ordering guarantees: a subsequent plain (non-atomic) read of memory written by another thread before that thread's release or seq_cst store to *a may observe stale values, because memory_order_relaxed does not establish a synchronizes-with or happens-before relationship
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-free
+  Memory-ordering: no ordering guarantee between threads — the atomic_load_explicit with memory_order_relaxed reads the current value of *a atomically but does not participate in any release/acquire or seq_cst total order; the caller cannot rely on this load to make visible any non-atomic stores that were ordered before a release or seq_cst store to *a in another thread
+  Atomicity: the load of the uintptr_t value at *a is indivisible under concurrent writes to *a — the caller observes a complete stamped pointer encoding, not a partially updated value
+  Shared-state: reads the _Atomic uintptr_t at *a (any thread may write); writes *out_stamp (caller-local, not shared)
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

@@ -1,0 +1,54 @@
+Programming language: C
+
+Code block:
+```c
+Line 1: void store_ab(int a, int b) {
+Line 2:     pthread_mutex_lock(&lock_a);
+Line 3:     pthread_mutex_lock(&lock_b);
+Line 4:     value_a = a;
+Line 5:     value_b = b;
+Line 6:     pthread_mutex_unlock(&lock_b);
+Line 7:     pthread_mutex_unlock(&lock_a);
+Line 8: }
+```
+
+Condition A (what the code actually does):
+Natural language post-condition:
+After `store_ab` returns, the calling thread no longer holds either `lock_a` or `lock_b`. The global variables `value_a` and `value_b` are set to the values `a` and `b`, respectively. The writes to `value_a` and `value_b` were performed while holding both mutexes and are completed before releasing either lock. The release of `lock_b` and then `lock_a` carries release semantics, making both writes visible to any thread that subsequently acquires `lock_b` or `lock_a` (with acquire semantics). Thus, a subsequent observer that acquires either lock after this function will observe `value_a == a` and `value_b == b`, assuming no intervening store under the same locks has overwritten them. The paired update is effectively atomic with respect to any observer using the same locking protocol.
+
+Formal logic post-condition (expressed over execution state and memory model):
+Let `held(M, T)` mean mutex `M` is held by thread `T`. Let `hb` denote the happens-before relation. After the function completes on thread `self`:
+- `¬held(lock_a, self) ∧ ¬held(lock_b, self)`
+- `value_a = a ∧ value_b = b`
+- The store events `W_a: value_a = a` and `W_b: value_b = b` are sequenced-before both `U_b: unlock(lock_b)` and `U_a: unlock(lock_a)`.  
+  Because `pthread_mutex_unlock` provides release semantics, `U_b` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_b` that performs acquire, and `U_a` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_a`.  
+  Hence for any thread `T` that subsequently locks `lock_b` (or `lock_a`) and the lock acquire happens-after this function’s unlock, the happens-before chain guarantees that `T`’s reads of `value_a` and `value_b` will see the values `a` and `b` unless a later store (also ordered through the same mutex) has overwritten them.  
+  Consequently, under the given concurrency contract the update `(value_a, value_b) = (a, b)` is published as an atomic pair with respect to any thread that acquires either lock after this function’s completion.
+
+Condition B (what the specification requires):
+- lock_a and lock_b are both unlocked; no lock is left held on any return path.
+  - value_a equals the input parameter a and value_b equals the input parameter b.
+  - The assignments to value_a and value_b are serialized with respect to any
+    concurrent store operation on the same globals: no thread can observe one
+    global updated without the other while reading with both locks held.
+  - If store_ab and store_ba are called concurrently from different threads,
+    both calls return (no indefinite blocking); the final values of value_a
+    and value_b reflect the last writer to complete.
+
+Additional context:
+Concurrency contract:
+Thread-safety: lock-guarded — mutual exclusion is provided internally via
+    pthread_mutex_lock on lock_a and lock_b before the shared writes.
+  Memory-ordering: pthread_mutex_lock provides acquire semantics and
+    pthread_mutex_unlock provides release semantics. The unlock in thread T1
+    synchronizes-with a subsequent lock on the same mutex in thread T2,
+    guaranteeing that T2 sees T1's writes to value_a and value_b.
+  Atomicity: value_a and value_b are updated as an atomic pair — under
+    two-phase locking, both globals are written before either lock is released,
+    so a concurrent observer holding at least one of the same locks sees either
+    neither write or both writes.
+  Shared-state: lock_a (mutex, acquired and released by store_ab and store_ba),
+    lock_b (mutex, acquired and released by store_ab and store_ba),
+    value_a (written by store_ab and store_ba, not read),
+    value_b (written by store_ab and store_ba, not read).
+Is there a concrete valid input where the code's behavior violates the specification? Enumerate all cases required by condition B and check if condition A covers each one. Provide a specific counterexample if any case is missing.

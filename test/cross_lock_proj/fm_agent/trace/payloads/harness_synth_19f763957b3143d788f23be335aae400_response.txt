@@ -1,0 +1,39 @@
+[HARNESS_START]
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+
+#include "src/hmcslock.h"  // provides hmcs_lock_t, HMCS_THRESHOLD, HMCS_WAIT, etc.
+
+void *reader(void *arg) {
+    hmcs_lock_t *lock = (hmcs_lock_t *)arg;
+
+    // After initialization and the synchronizing thread creation, all stores
+    // performed by hmcslock_init are visible to this thread.
+    // Verify each field as specified in the post-condition.
+    assert(atomic_load_explicit(&lock->tail, memory_order_relaxed) == 0);
+    assert(lock->parent == NULL);                // we passed NULL
+    assert(lock->threshold == HMCS_THRESHOLD);   // threshold <= 0 ⇒ default
+    assert(atomic_load_explicit(&lock->qnode.status, memory_order_relaxed) == HMCS_WAIT);
+    assert(atomic_load_explicit(&lock->qnode.next, memory_order_relaxed) == 0);
+
+    return NULL;
+}
+
+int main() {
+    hmcs_lock_t lock;
+
+    // Initialize the lock with no parent and default threshold.
+    hmcslock_init(&lock, NULL, 0);
+
+    // Spawn a reader thread that checks the initialized state.
+    // The pthread_create call acts as a synchronizing operation, guaranteeing
+    // that the initside writes happen‑before any access in the new thread.
+    pthread_t t;
+    pthread_create(&t, NULL, reader, &lock);
+    pthread_join(t, NULL);
+
+    return 0;
+}
+[HARNESS_END]

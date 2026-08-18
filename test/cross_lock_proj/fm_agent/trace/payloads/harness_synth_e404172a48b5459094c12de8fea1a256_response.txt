@@ -1,0 +1,57 @@
+[HARNESS_START]
+#include <stdatomic.h>
+#include <pthread.h>
+#include <assert.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stdalign.h>
+
+#include "src/unbounded_queue.c"   /* provides uqueue_t, sp_encode, sp_decode, sp_stamp, UQUEUE_STAMP_MASK */
+
+alignas(16) uqueue_t q;
+
+atomic_int init_done = 0;
+
+void *reader_thread(void *arg)
+{
+    /* Wait until main ensures the queue is fully initialised */
+    while (atomic_load_explicit(&init_done, memory_order_acquire) == 0)
+        ;
+
+    /* All stores of uqueue_init happen-before this point,
+       so relaxed loads are sufficient to observe the consistent state */
+
+    uintptr_t head = atomic_load_explicit(&q.head, memory_order_relaxed);
+    uintptr_t tail = atomic_load_explicit(&q.tail, memory_order_relaxed);
+    uintptr_t sentinel_next = atomic_load_explicit(&q.sentinel.next, memory_order_relaxed);
+
+    /* Check head and tail both point to the sentinel with stamp 0 */
+    assert(sp_decode(head) == &q.sentinel);
+    assert(sp_stamp(head) == 0);
+
+    assert(sp_decode(tail) == &q.sentinel);
+    assert(sp_stamp(tail) == 0);
+
+    /* The sentinel has no successor: next encodes NULL with stamp 0 */
+    assert(sp_decode(sentinel_next) == NULL);
+    assert(sp_stamp(sentinel_next) == 0);
+
+    return NULL;
+}
+
+int main()
+{
+    uqueue_init(&q);
+
+    /* Publish the queue to the reader thread with release semantics */
+    atomic_store_explicit(&init_done, 1, memory_order_release);
+
+    pthread_t t;
+    if (pthread_create(&t, NULL, reader_thread, NULL) != 0)
+        abort();
+
+    pthread_join(t, NULL);
+
+    return 0;
+}
+[HARNESS_END]

@@ -1,0 +1,5 @@
+[CHECK_START]
+Yes.
+[STMT_START]Line 4:     assert(n);[STMT_END]
+[REASON_START]The specification requires that if memory allocation fails (malloc returns NULL), the function must return NULL. The code uses assert(n) which aborts the program when n is NULL, thus never returns NULL. A concrete counterexample: invoke node_alloc(5) in an environment where malloc fails and returns NULL. The program will abort instead of returning NULL, violating condition B.[REASON_END]
+[CHECK_END]

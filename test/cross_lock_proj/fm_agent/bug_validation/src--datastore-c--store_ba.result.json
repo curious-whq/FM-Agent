@@ -1,0 +1,12 @@
+{
+  "id": "src--datastore-c--store_ba",
+  "source_file": "src/datastore-c/store_ba.c",
+  "function_name": "store_ba",
+  "confirmation_status": "confirmed",
+  "attempts": 1,
+  "probe_script": "fm_agent/bug_validation/_probe_src--datastore-c--store_ba.c",
+  "detail_file": "fm_agent/bug_validation/src--datastore-c--store_ba.md",
+  "probe_stdout": "CONFIRMED — deadlock detected: threads blocked after 2s timeout",
+  "trigger_summary": "store_ba acquires lock_b then lock_a, inverted from store_ab's lock_a then lock_b order, causing circular-wait deadlock when called concurrently.",
+  "genmc_trace": "GenMC v0.17.0 (LLVM 18.1.8)\nCopyright (C) 2024 MPI-SWS. All rights reserved.\n\n*** Compilation complete.\n*** Transformation complete.\n*** Estimation complete.\nTotal executions estimate: 3 (+- 1)\nTime to completion estimate: 0.01s\n*** Verification complete.\nNo errors were detected.\nNumber of complete executions explored: 2\nNumber of blocked executions seen: 1\nTotal wall-clock time: 0.05s"
+}

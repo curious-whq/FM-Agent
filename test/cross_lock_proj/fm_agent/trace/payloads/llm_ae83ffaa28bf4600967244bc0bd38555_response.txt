@@ -1,0 +1,10 @@
+[CHECK_START] Yes, a concrete counterexample exists. The specification requires that the seq_cst load synchronizes with all prior seq_cst stores to *a, thereby making visible any plain stores that happened-before those stores. However, the C11 memory model only guarantees that a seq_cst load synchronizes with the specific seq_cst store whose value it reads (the store that provided the loaded value in the total order S). The code implements the standard semantics, which is weaker than the specification when multiple seq_cst stores are performed before the load. Thus, the code violates the specification in a scenario where the load reads a later store and an earlier plain store remains invisible. [CHECK_END]
+
+[STMT_START]Line 3:     uintptr_t v = atomic_load_explicit(a, memory_order_seq_cst);[STMT_END]
+[REASON_START]Consider three threads with a shared atomic variable `a` and a plain `int data` initially 0.
+
+- Thread A: `data = 1;` (plain store) then `atomic_store_explicit(a, v1, memory_order_seq_cst);`
+- Thread B: `atomic_store_explicit(a, v2, memory_order_seq_cst);`
+- Thread C: calls `sp_get(a, &stamp)` and afterwards reads `data`.
+
+In C11, the seq_cst load in `sp_get` reads `v2` and synchronizes **only** with the store that wrote `v2` (Thread B). It does **not** synchronize with the earlier seq_cst store from Thread A, so there is no guarantee that the plain store `data = 1` (which happened‑before Thread A’s store) is visible to Thread C. On a weakly‑ordered machine, Thread C could observe `data == 0` after `sp_get` returns `v2`. The specification, however, claims the load synchronizes‑with **all** prior seq_cst stores, which would force `data == 1` to be visible. The concrete violation is that the code fails to provide this visibility guarantee demanded by the specification.[REASON_END]

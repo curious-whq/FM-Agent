@@ -1,0 +1,20 @@
+Programming language: C
+
+Pre-condition:
+- key is a valid int (key != INT_MIN, which is reserved for the sentinel).
+
+Code block:
+```c
+Line 1: static bst_node_t *node_alloc(int key)
+Line 2: {
+Line 3:     bst_node_t *n = malloc(sizeof(bst_node_t));
+Line 4:     assert(n);
+Line 5:     n->key      = key;
+Line 6:     n->child[0] = NULL;
+Line 7:     n->child[1] = NULL;
+Line 8:     tspin_init(&n->lock);
+Line 9:     return n;
+Line 10: }
+```
+
+Generate the post-condition. Wrap it within [POST_START] and [POST_END].

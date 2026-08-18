@@ -1,0 +1,13 @@
+[POST_START]
+Natural language post-condition:
+After `store_ab` returns, the calling thread no longer holds either `lock_a` or `lock_b`. The global variables `value_a` and `value_b` are set to the values `a` and `b`, respectively. The writes to `value_a` and `value_b` were performed while holding both mutexes and are completed before releasing either lock. The release of `lock_b` and then `lock_a` carries release semantics, making both writes visible to any thread that subsequently acquires `lock_b` or `lock_a` (with acquire semantics). Thus, a subsequent observer that acquires either lock after this function will observe `value_a == a` and `value_b == b`, assuming no intervening store under the same locks has overwritten them. The paired update is effectively atomic with respect to any observer using the same locking protocol.
+
+Formal logic post-condition (expressed over execution state and memory model):
+Let `held(M, T)` mean mutex `M` is held by thread `T`. Let `hb` denote the happens-before relation. After the function completes on thread `self`:
+- `¬held(lock_a, self) ∧ ¬held(lock_b, self)`
+- `value_a = a ∧ value_b = b`
+- The store events `W_a: value_a = a` and `W_b: value_b = b` are sequenced-before both `U_b: unlock(lock_b)` and `U_a: unlock(lock_a)`.  
+  Because `pthread_mutex_unlock` provides release semantics, `U_b` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_b` that performs acquire, and `U_a` synchronizes-with any subsequent `pthread_mutex_lock` on `lock_a`.  
+  Hence for any thread `T` that subsequently locks `lock_b` (or `lock_a`) and the lock acquire happens-after this function’s unlock, the happens-before chain guarantees that `T`’s reads of `value_a` and `value_b` will see the values `a` and `b` unless a later store (also ordered through the same mutex) has overwritten them.  
+  Consequently, under the given concurrency contract the update `(value_a, value_b) = (a, b)` is published as an atomic pair with respect to any thread that acquires either lock after this function’s completion.
+[POST_END]
